@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <title>Auto Key Presser</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="icons/icon32.png" alt="" width="20" height="20">
+      <span>Auto Key Presser</span>
+    </div>
+    <span id="version" class="version"></span>
+  </header>
+
+  <p id="updateNote" class="update-note" hidden></p>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" id="tab-key" aria-controls="panel-key" aria-selected="true">
+      กดปุ่ม <span class="dot" id="dotKey"></span>
+    </button>
+    <button role="tab" id="tab-click" aria-controls="panel-click" aria-selected="false">
+      คลิกข้อความ <span class="dot" id="dotClick"></span>
+    </button>
+    <button role="tab" id="tab-pause" aria-controls="panel-pause" aria-selected="false">
+      พักให้บอท <span class="dot pause" id="dotPause"></span>
+    </button>
+  </nav>
+
+  <!-- ===== กดปุ่ม ===== -->
+  <section id="panel-key" role="tabpanel" aria-labelledby="tab-key">
+    <div class="keycard">
+      <div class="label">ปุ่มที่จะกด</div>
+      <div class="keyrow">
+        <kbd id="keyCap" class="keycap">4</kbd>
+        <div class="keytools">
+          <button id="captureBtn" class="ghost">เปลี่ยนปุ่ม…</button>
+          <div class="presets">
+            <button class="chip" data-key="4" data-code="Digit4" data-keycode="52" data-label="4">4</button>
+            <button class="chip" data-key="4" data-code="Numpad4" data-keycode="100" data-label="Num 4">Num 4</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="fields">
+      <label>
+        <span>กดทุก ๆ</span>
+        <span class="input"><input id="interval" type="number" min="10" step="10" inputmode="numeric"><em>ms</em></span>
+      </label>
+      <label>
+        <span>กดค้าง</span>
+        <span class="input"><input id="hold" type="number" min="0" step="10" inputmode="numeric"><em>ms</em></span>
+      </label>
+      <p id="rate" class="hint"></p>
+    </div>
+
+    <button id="toggleKeyBtn" class="primary">เริ่มกด</button>
+    <p id="keyCounter" class="counter">&nbsp;</p>
+  </section>
+
+  <!-- ===== คลิกข้อความ ===== -->
+  <section id="panel-click" role="tabpanel" aria-labelledby="tab-click" hidden>
+    <div class="fields single">
+      <label>
+        <span>ข้อความบนหน้าเว็บที่จะคลิก</span>
+        <span class="input"><input id="clickText" type="text" placeholder="เช่น รับรางวัล" autocomplete="off"></span>
+      </label>
+      <label>
+        <span>คลิกทุก ๆ</span>
+        <span class="input"><input id="clickInterval" type="number" min="1" step="1" inputmode="numeric"><em>วินาที</em></span>
+      </label>
+    </div>
+
+    <div class="row">
+      <button id="testFindBtn" class="ghost">ทดสอบหา</button>
+      <span id="findResult" class="hint"></span>
+    </div>
+
+    <button id="toggleClickBtn" class="primary">เริ่มคลิก</button>
+    <p id="clickCounter" class="counter">&nbsp;</p>
+    <p id="clickLast" class="last" hidden></p>
+  </section>
+
+  <!-- ===== พักให้บอท ===== -->
+  <section id="panel-pause" role="tabpanel" aria-labelledby="tab-pause" hidden>
+    <p class="intro">บอทในเกมจะหยุด 2–3 วิ ทุกครั้งที่มีการกดปุ่ม ตั้งค่าตรงนี้เพื่อหยุดกดเป็นระยะ ให้บอทได้ทำงาน เช่น เปิดร้านขายของตอนกระเป๋าเต็ม</p>
+
+    <div class="block">
+      <div class="block-title">1. หยุดเมื่อเจอข้อความ <span class="tag">แนะนำ</span></div>
+      <div class="fields single">
+        <label>
+          <span>ข้อความที่ขึ้นตอนร้านเปิด / กระเป๋าเต็ม (คั่นด้วย ,)</span>
+          <span class="input"><input id="pauseTexts" type="text" placeholder="เช่น ขายทั้งหมด, กระเป๋าเต็ม" autocomplete="off"></span>
+        </label>
+        <label class="inline">
+          <span>หลังข้อความหายไป รอต่ออีก</span>
+          <span class="input small"><input id="resumeDelay" type="number" min="0" step="1" inputmode="numeric"><em>วิ</em></span>
+        </label>
+      </div>
+      <div class="row">
+        <button id="testPauseBtn" class="ghost">ทดสอบหา</button>
+        <span id="pauseResult" class="hint"></span>
+      </div>
+    </div>
+
+    <div class="block">
+      <label class="check">
+        <input id="restEnabled" type="checkbox">
+        <span class="block-title">2. พักเป็นช่วง ๆ</span>
+      </label>
+      <div class="fields" id="restFields">
+        <label>
+          <span>กดติดต่อกัน</span>
+          <span class="input"><input id="workSecs" type="number" min="1" step="1" inputmode="numeric"><em>วิ</em></span>
+        </label>
+        <label>
+          <span>แล้วหยุดพัก</span>
+          <span class="input"><input id="restSecs" type="number" min="1" step="1" inputmode="numeric"><em>วิ</em></span>
+        </label>
+      </div>
+    </div>
+
+    <p id="pauseNow" class="last" hidden></p>
+  </section>
+
+  <p id="error" class="error" hidden></p>
+
+  <footer>
+    <p id="tipKey">คลิกที่หน้าเกม 1 ครั้งก่อนเริ่ม ให้เกมรับปุ่มได้ · ปุ่มลัด <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>4</kbd></p>
+    <p id="tipPause" hidden>ใช้กับทั้งโหมดกดปุ่มและโหมดคลิก · มีผลทันทีแม้กำลังทำงานอยู่ · ใช้ข้อ 1 กับ 2 พร้อมกันได้</p>
+    <p id="tipClick" hidden>คลิกครั้งแรกทันทีที่กดเริ่ม · ใช้ได้กับข้อความที่เป็นตัวหนังสือบนหน้าเว็บ ข้อความที่วาดอยู่ในภาพเกม (canvas) หาไม่เจอ</p>
+    <p>ระหว่างทำงาน Edge จะขึ้นแถบว่ากำลังดีบัก เป็นเรื่องปกติ ถ้ากด <b>ยกเลิก</b> ที่แถบนั้น ทุกอย่างจะหยุด</p>
+  </footer>
+
+  <script src="popup.js"></script>
+</body>
+</html>

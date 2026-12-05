@@ -1,1 +1,51 @@
-# auto-key-presser
+# Auto Key Presser
+
+Extension สำหรับ Microsoft Edge ใช้ช่วยเล่นเกมบนเว็บ
+
+- **กดปุ่ม:** กดปุ่มคีย์บอร์ดอัตโนมัติ ค่าเริ่มต้นคือเลข 4
+- **คลิกข้อความ:** หาข้อความบนหน้าเว็บ แล้วคลิกให้ตามเวลาที่ตั้งไว้
+- **พักให้บอท:** หยุดกดเป็นระยะ หรือหยุดเมื่อเจอข้อความที่ตั้งไว้ บอทในเกมจะได้ทำงาน เช่น ขายของตอนกระเป๋าเต็ม แล้วกลับมากดต่อเอง
+- **อัปเดตตัวเอง:** เช็กเวอร์ชันใหม่จาก repo นี้ทุก 1 ชั่วโมง
+
+## ติดตั้ง (ทำครั้งเดียว)
+
+1. ดาวน์โหลด [`updater/install.bat`](updater/install.bat) แล้วดับเบิลคลิก
+   ถ้า Windows ขึ้นหน้าจอสีฟ้าเตือน ให้กด **More info** แล้วกด **Run anyway**
+2. สคริปต์จะ:
+   - โหลด extension ไปไว้ที่ `%LOCALAPPDATA%\AutoKeyPresser\extension`
+   - ตั้งงานใน Task Scheduler ชื่อ **AutoKeyPresser Updater** ให้เช็กอัปเดตทุก 1 ชั่วโมง
+   - เปิดหน้า `edge://extensions` ให้
+3. ในหน้า `edge://extensions`:
+   - ถ้ามี Auto Key Presser ตัวเก่าอยู่ ให้กด **Remove** ทิ้งก่อน
+   - เปิด **Developer mode** และ**ต้องเปิดไว้ตลอด** ถ้าปิด Edge จะปิด extension นี้
+   - กด **Load unpacked** แล้วเลือกโฟลเดอร์ `%LOCALAPPDATA%\AutoKeyPresser\extension`
+     (สคริปต์คัดลอก path ไว้ให้แล้ว วางในช่องที่อยู่ของหน้าต่างเลือกโฟลเดอร์ได้เลย)
+
+## การอัปเดตทำงานยังไง
+
+```
+แก้โค้ดใน repo นี้ (ต้องเพิ่ม version ใน extension/manifest.json ทุกครั้ง)
+  → Task Scheduler รันสคริปต์ updater/update.ps1 ทุกชั่วโมง เช็ก version บน GitHub
+  → ถ้าใหม่กว่า จะโหลดไฟล์มาทับใน %LOCALAPPDATA%\AutoKeyPresser\extension
+  → extension เช็กไฟล์บนเครื่องทุก 5 นาที และทุกครั้งที่เปิดหน้าต่าง extension
+  → เจอเวอร์ชันใหม่ ก็รีโหลดตัวเอง
+     (ถ้ากำลังกดหรือคลิกอยู่ จะรอจนกดหยุดทุกอย่างก่อน)
+```
+
+- **อยากอัปเดตทันที:** ดับเบิลคลิก `install.bat` อีกรอบ ระบบจะโหลดเวอร์ชันล่าสุดมาให้ แล้วเปิดหน้าต่าง extension
+- **ดูประวัติการอัปเดต:** เปิดไฟล์ `%LOCALAPPDATA%\AutoKeyPresser\update.log`
+- **เลิกอัปเดตอัตโนมัติ:** เปิด Task Scheduler แล้วลบงาน **AutoKeyPresser Updater**
+
+## โครงสร้าง repo
+
+| โฟลเดอร์ | เนื้อหา |
+|---|---|
+| `extension/` | ตัว extension (Manifest V3) ใช้ `chrome.debugger` ส่งการกดและคลิกแบบที่เบราว์เซอร์ถือว่าเป็นของจริง |
+| `updater/install.bat` | ตัวติดตั้งสำหรับดับเบิลคลิก จะโหลด `install.ps1` จาก repo นี้มารัน |
+| `updater/install.ps1` | ติดตั้งครั้งแรก และสร้างงานใน Task Scheduler |
+| `updater/update.ps1` | เช็กและโหลดเวอร์ชันใหม่ |
+| `updater/run-hidden.vbs` | ใช้รัน `update.ps1` โดยไม่ให้หน้าต่างดำเด้งขึ้นมา |
+
+## ความปลอดภัย
+
+ใครที่ push เข้า repo นี้ได้ ก็ส่งโค้ดเข้าไปในเบราว์เซอร์ของเครื่องที่ติดตั้งไว้ได้ และ extension นี้มีสิทธิ์ควบคุมหน้าเว็บ อย่าให้คนอื่นมีสิทธิ์แก้ไข repo นี้

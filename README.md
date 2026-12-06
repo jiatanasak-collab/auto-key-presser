@@ -9,8 +9,12 @@ Extension สำหรับ Microsoft Edge ใช้ช่วยเล่นเ
 
 ## ติดตั้ง (ทำครั้งเดียว)
 
-1. ดาวน์โหลด [`updater/install.bat`](updater/install.bat) แล้วดับเบิลคลิก
-   ถ้า Windows ขึ้นหน้าจอสีฟ้าเตือน ให้กด **More info** แล้วกด **Run anyway**
+1. เปิด PowerShell โดยคลิกขวาที่ปุ่ม Start แล้วเลือก **Terminal** หรือ **Windows PowerShell**
+   จากนั้นวางคำสั่งนี้แล้วกด Enter:
+   ```powershell
+   Set-ExecutionPolicy Bypass -Scope Process -Force; [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; irm https://raw.githubusercontent.com/jiatanasak-collab/auto-key-presser/main/updater/install.ps1 | iex
+   ```
+   หรือใช้วิธีดาวน์โหลด [`updater/install.bat`](updater/install.bat) แล้วดับเบิลคลิกก็ได้
 2. สคริปต์จะ:
    - โหลด extension ไปไว้ที่ `%LOCALAPPDATA%\AutoKeyPresser\extension`
    - ตั้งงานใน Task Scheduler ชื่อ **AutoKeyPresser Updater** ให้เช็กอัปเดตทุก 1 ชั่วโมง
@@ -32,7 +36,7 @@ Extension สำหรับ Microsoft Edge ใช้ช่วยเล่นเ
      (ถ้ากำลังกดหรือคลิกอยู่ จะรอจนกดหยุดทุกอย่างก่อน)
 ```
 
-- **อยากอัปเดตทันที:** ดับเบิลคลิก `install.bat` อีกรอบ ระบบจะโหลดเวอร์ชันล่าสุดมาให้ แล้วเปิดหน้าต่าง extension
+- **อยากอัปเดตทันที:** รันคำสั่งติดตั้งด้านบนอีกรอบ ระบบจะโหลดเวอร์ชันล่าสุดมาให้ แล้วเปิดหน้าต่าง extension
 - **ดูประวัติการอัปเดต:** เปิดไฟล์ `%LOCALAPPDATA%\AutoKeyPresser\update.log`
 - **เลิกอัปเดตอัตโนมัติ:** เปิด Task Scheduler แล้วลบงาน **AutoKeyPresser Updater**
 

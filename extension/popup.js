@@ -11,6 +11,7 @@ const DEFAULTS = {
   restEnabled: false,
   workSecs: 20,
   restSecs: 6,
+  pauseRules: null,
   pauseTexts: '',
   resumeDelay: 3,
 };
@@ -38,8 +39,9 @@ const els = {
   tipClick: $('tipClick'),
   tipPause: $('tipPause'),
   dotPause: $('dotPause'),
-  pauseTexts: $('pauseTexts'),
-  resumeDelay: $('resumeDelay'),
+  rules: $('rules'),
+  addRuleBtn: $('addRuleBtn'),
+  ruleTpl: $('ruleTpl'),
   testPauseBtn: $('testPauseBtn'),
   pauseResult: $('pauseResult'),
   restEnabled: $('restEnabled'),
@@ -73,8 +75,7 @@ async function init() {
   els.hold.value = settings.hold;
   els.clickText.value = settings.clickText;
   els.clickInterval.value = settings.clickInterval;
-  els.pauseTexts.value = settings.pauseTexts;
-  els.resumeDelay.value = settings.resumeDelay;
+  renderRules(initialRules());
   els.restEnabled.checked = settings.restEnabled;
   els.workSecs.value = settings.workSecs;
   els.restSecs.value = settings.restSecs;
@@ -102,13 +103,17 @@ async function init() {
   );
   [
     els.interval, els.hold, els.clickText, els.clickInterval,
-    els.pauseTexts, els.resumeDelay, els.workSecs, els.restSecs,
+    els.workSecs, els.restSecs,
   ].forEach((input) => input.addEventListener('input', onFieldInput));
   els.restEnabled.addEventListener('change', () => {
     renderRestFields();
     flushFields();
   });
   els.testPauseBtn.addEventListener('click', onTestPause);
+  els.addRuleBtn.addEventListener('click', () => {
+    const row = addRuleRow({ text: '', mode: 'fixed', secs: 5 });
+    row.querySelector('.r-text').focus();
+  });
   els.clickText.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') run(els.toggleClickBtn, 'toggleClick');
   });
@@ -334,12 +339,54 @@ function readFields() {
     hold: Math.max(0, Math.round(Number(els.hold.value) || 0)),
     clickText: els.clickText.value.trim(),
     clickInterval: Math.max(1, Math.round(Number(els.clickInterval.value) || DEFAULTS.clickInterval)),
-    pauseTexts: els.pauseTexts.value,
-    resumeDelay: Math.max(0, Math.round(numOr(els.resumeDelay.value, DEFAULTS.resumeDelay))),
+    pauseRules: readRules(),
     restEnabled: els.restEnabled.checked,
     workSecs: Math.max(1, Math.round(Number(els.workSecs.value) || DEFAULTS.workSecs)),
     restSecs: Math.max(1, Math.round(Number(els.restSecs.value) || DEFAULTS.restSecs)),
   };
+}
+
+/* ---------- กฎหยุดเมื่อเจอข้อความ ---------- */
+
+// แปลงการตั้งค่าแบบเก่า (ช่องเดียวคั่นด้วย ,) เป็นรายการคำ
+function initialRules() {
+  if (Array.isArray(settings.pauseRules)) return settings.pauseRules;
+  return String(settings.pauseTexts || '')
+    .split(/[,\n]/)
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .map((text) => ({ text, mode: 'until', secs: settings.resumeDelay ?? 3 }));
+}
+
+function renderRules(rules) {
+  els.rules.textContent = '';
+  (rules.length ? rules : [{ text: '', mode: 'until', secs: 3 }]).forEach(addRuleRow);
+}
+
+function addRuleRow(rule) {
+  const row = els.ruleTpl.content.firstElementChild.cloneNode(true);
+  row.querySelector('.r-text').value = rule.text;
+  row.querySelector('.r-mode').value = rule.mode === 'fixed' ? 'fixed' : 'until';
+  row.querySelector('.r-secs').value = rule.secs;
+  row.querySelectorAll('input').forEach((i) => i.addEventListener('input', onFieldInput));
+  row.querySelector('.r-mode').addEventListener('change', onFieldInput);
+  row.querySelector('.r-del').addEventListener('click', () => {
+    row.remove();
+    if (!els.rules.children.length) addRuleRow({ text: '', mode: 'until', secs: 3 });
+    flushFields();
+  });
+  els.rules.append(row);
+  return row;
+}
+
+function readRules() {
+  return [...els.rules.querySelectorAll('.rule')]
+    .map((row) => ({
+      text: row.querySelector('.r-text').value.trim(),
+      mode: row.querySelector('.r-mode').value,
+      secs: Math.max(0, Math.round(numOr(row.querySelector('.r-secs').value, 3))),
+    }))
+    .filter((r) => r.text);
 }
 
 function numOr(v, d) {

@@ -21,14 +21,19 @@ const DEFAULTS = {
   restEnabled: false,   // พักเป็นช่วง ๆ
   workSecs: 20,         // กดกี่วินาที
   restSecs: 6,          // แล้วพักกี่วินาที
-  pauseTexts: '',       // ข้อความที่ทำให้หยุด คั่นด้วย , หรือขึ้นบรรทัดใหม่
-  resumeDelay: 3,       // วินาทีที่รอต่อหลังข้อความหายไป
+  // กฎ "หยุดเมื่อเจอข้อความ" แต่ละคำตั้งเวลาเองได้
+  //   mode 'until': หยุดตลอดที่ยังเห็นคำนี้ พอหายแล้วรออีก secs วิ (เช่น หน้าร้านค้า)
+  //   mode 'fixed': เห็นคำนี้แล้วหยุด secs วิ แล้วกดต่อ (เช่น ชื่อบอส)
+  //                 จะหยุดอีกครั้งก็ต่อเมื่อคำนี้หายไปแล้วโผล่ขึ้นมาใหม่
+  pauseRules: null,     // [{ text, mode, secs }]
+  pauseTexts: '',       // แบบเก่า (v1.2-1.3) ใช้แปลงเป็น pauseRules
+  resumeDelay: 3,
 };
 
 const PROTOCOL_VERSION = '1.3';
-const GUARD_POLL_MS = 600;
+const GUARD_POLL_MS = 400;
 
-// tabId -> { key: KeyJob|null, click: ClickJob|null, guard: { timer, seenText, lastSeenAt } }
+// tabId -> { key: KeyJob|null, click: ClickJob|null, guard: { timer, rules: Map } }
 const sessions = new Map();
 
 let cfg = { ...DEFAULTS };
@@ -48,9 +53,22 @@ async function loadCfg() {
   s.workSecs = clamp(num(s.workSecs, DEFAULTS.workSecs), 1, 86_400);
   s.restSecs = clamp(num(s.restSecs, DEFAULTS.restSecs), 1, 86_400);
   s.resumeDelay = clamp(num(s.resumeDelay, DEFAULTS.resumeDelay), 0, 3_600);
-  s.pauseList = parseTexts(s.pauseTexts);
+  s.pauseRules = normalizeRules(s);
   cfg = s;
   return s;
+}
+
+function normalizeRules(s) {
+  let rules = Array.isArray(s.pauseRules)
+    ? s.pauseRules
+    : parseTexts(s.pauseTexts).map((text) => ({ text, mode: 'until', secs: s.resumeDelay }));
+  return rules
+    .map((r) => ({
+      text: String(r?.text || '').replace(/\s+/g, ' ').trim(),
+      mode: r?.mode === 'fixed' ? 'fixed' : 'until',
+      secs: clamp(num(r?.secs, 3), 0, 3_600),
+    }))
+    .filter((r) => r.text);
 }
 
 function parseTexts(raw) {
@@ -73,7 +91,7 @@ async function ensureAttached(tabId) {
   chrome.debugger
     .sendCommand({ tabId }, 'Emulation.setFocusEmulationEnabled', { enabled: true })
     .catch(() => {});
-  sess = { key: null, click: null, guard: { timer: null, seenText: null, lastSeenAt: 0 } };
+  sess = { key: null, click: null, guard: { timer: null, rules: new Map() } };
   sessions.set(tabId, sess);
   return sess;
 }
@@ -109,11 +127,22 @@ async function evaluate(tabId, expression) {
 
 /* ---------- เฝ้าดูข้อความที่ทำให้หยุด ---------- */
 
-// รันในหน้าเว็บ: คืนข้อความแรกที่มองเห็นอยู่บนหน้า หรือ null
-function findAnyVisibleText(texts) {
+// รันในหน้าเว็บ: คืน true/false ของแต่ละคำว่ามองเห็นอยู่บนหน้าหรือไม่
+function findVisibleTexts(texts) {
   const body = (document.body && document.body.innerText) || '';
   const page = body.replace(/\s+/g, ' ').toLowerCase();
-  return texts.find((t) => page.includes(t.toLowerCase())) || null;
+  return texts.map((t) => page.includes(t.toLowerCase()));
+}
+
+// สถานะของแต่ละกฎ เก็บแยกตามคำ (เปลี่ยนลำดับหรือเพิ่มคำแล้วสถานะไม่หาย)
+function ruleState(sess, rule) {
+  const key = rule.mode + '|' + rule.text.toLowerCase();
+  let st = sess.guard.rules.get(key);
+  if (!st) {
+    st = { visible: false, lastSeenAt: 0, pauseUntil: 0 };
+    sess.guard.rules.set(key, st);
+  }
+  return st;
 }
 
 function startGuard(tabId) {
@@ -122,17 +151,23 @@ function startGuard(tabId) {
   const tick = async () => {
     const s = sessions.get(tabId);
     if (s !== sess) return;
-    if (cfg.pauseList.length) {
+    const rules = cfg.pauseRules;
+    if (rules.length) {
       try {
-        const hit = await evaluate(tabId, `(${findAnyVisibleText})(${JSON.stringify(cfg.pauseList)})`);
-        sess.guard.seenText = hit;
-        if (hit) sess.guard.lastSeenAt = Date.now();
+        const seen = await evaluate(tabId, `(${findVisibleTexts})(${JSON.stringify(rules.map((r) => r.text))})`);
+        const now = Date.now();
+        rules.forEach((rule, i) => {
+          const st = ruleState(sess, rule);
+          const visible = !!seen[i];
+          if (visible) {
+            st.lastSeenAt = now;
+            if (!st.visible && rule.mode === 'fixed') st.pauseUntil = now + rule.secs * 1000;
+          }
+          st.visible = visible;
+        });
       } catch {
         // หน้ากำลังโหลด ลองใหม่รอบหน้า
       }
-    } else {
-      sess.guard.seenText = null;
-      sess.guard.lastSeenAt = 0;
     }
     updateBadge(tabId);
     if (sessions.get(tabId) === sess) sess.guard.timer = setTimeout(tick, GUARD_POLL_MS);
@@ -140,15 +175,29 @@ function startGuard(tabId) {
   sess.guard.timer = setTimeout(tick, 0);
 }
 
-// ตอนนี้ต้องหยุดเพราะเจอข้อความหรือไม่
+// ตอนนี้ต้องหยุดเพราะเจอข้อความหรือไม่ ถ้ามีหลายคำ เลือกคำที่ต้องหยุดนานที่สุด
 function textPause(sess) {
-  const g = sess.guard;
-  if (g.seenText) return { msg: `เจอ "${g.seenText}" หยุดให้บอททำงาน` };
-  if (g.lastSeenAt) {
-    const left = g.lastSeenAt + cfg.resumeDelay * 1000 - Date.now();
-    if (left > 0) return { msg: `ข้อความหายแล้ว รออีก ${Math.ceil(left / 1000)} วิ` };
+  const now = Date.now();
+  let best = null;
+  for (const rule of cfg.pauseRules) {
+    const st = ruleState(sess, rule);
+    let left = 0;
+    let msg = null;
+    if (rule.mode === 'until') {
+      if (st.visible) {
+        left = Infinity;
+        msg = `เจอ "${rule.text}" หยุดจนกว่าจะหาย`;
+      } else if (st.lastSeenAt) {
+        left = st.lastSeenAt + rule.secs * 1000 - now;
+        msg = `"${rule.text}" หายแล้ว รออีก ${Math.ceil(left / 1000)} วิ`;
+      }
+    } else {
+      left = st.pauseUntil - now;
+      msg = `เจอ "${rule.text}" หยุด ${Math.ceil(left / 1000)} วิ`;
+    }
+    if (left > 0 && (!best || left > best.left)) best = { left, msg };
   }
-  return null;
+  return best ? { msg: best.msg } : null;
 }
 
 /* ---------- กดปุ่มอัตโนมัติ ---------- */
@@ -405,13 +454,11 @@ async function testFind(tabId) {
 
 async function testPause(tabId) {
   await loadCfg();
-  if (!cfg.pauseList.length) throw new Error('ใส่ข้อความที่จะให้หยุดก่อน');
+  const texts = cfg.pauseRules.map((r) => r.text);
+  if (!texts.length) throw new Error('ใส่ข้อความที่จะให้หยุดก่อน');
   return withTemporaryAttach(tabId, async () => {
-    const found = [];
-    for (const t of cfg.pauseList) {
-      if (await evaluate(tabId, `(${findAnyVisibleText})(${JSON.stringify([t])})`)) found.push(t);
-    }
-    return { found, total: cfg.pauseList.length };
+    const seen = await evaluate(tabId, `(${findVisibleTexts})(${JSON.stringify(texts)})`);
+    return { found: texts.filter((_, i) => seen[i]), total: texts.length };
   });
 }
 

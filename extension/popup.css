@@ -335,3 +335,41 @@ footer kbd {
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
+
+.hint.sub { margin: 4px 0 8px; }
+.rules { display: flex; flex-direction: column; gap: 8px; }
+.rule {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px;
+  border-radius: 8px;
+  background: var(--soft);
+}
+.rule-row { display: flex; align-items: center; gap: 6px; }
+.rule select {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 4px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+}
+.rule .input { background: var(--bg); }
+.rule .input.secs { width: 70px; flex: none; }
+.r-del {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+}
+.r-del:hover { color: var(--stop); border-color: var(--stop); }
+.ghost.add { margin-top: 8px; width: 100%; text-align: center; border-style: dashed; color: var(--muted); }
+.ghost.add:hover { color: var(--accent); }

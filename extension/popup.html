@@ -89,16 +89,9 @@
 
     <div class="block">
       <div class="block-title">1. หยุดเมื่อเจอข้อความ <span class="tag">แนะนำ</span></div>
-      <div class="fields single">
-        <label>
-          <span>ข้อความที่ขึ้นตอนร้านเปิด / กระเป๋าเต็ม (คั่นด้วย ,)</span>
-          <span class="input"><input id="pauseTexts" type="text" placeholder="เช่น ขายทั้งหมด, กระเป๋าเต็ม" autocomplete="off"></span>
-        </label>
-        <label class="inline">
-          <span>หลังข้อความหายไป รอต่ออีก</span>
-          <span class="input small"><input id="resumeDelay" type="number" min="0" step="1" inputmode="numeric"><em>วิ</em></span>
-        </label>
-      </div>
+      <p class="hint sub">เจอคำไหนบนหน้าเว็บ ให้หยุดกดและหยุดคลิก แล้วกลับมาทำงานต่อเอง</p>
+      <div id="rules" class="rules"></div>
+      <button id="addRuleBtn" class="ghost add">+ เพิ่มคำ</button>
       <div class="row">
         <button id="testPauseBtn" class="ghost">ทดสอบหา</button>
         <span id="pauseResult" class="hint"></span>
@@ -129,10 +122,24 @@
 
   <footer>
     <p id="tipKey">คลิกที่หน้าเกม 1 ครั้งก่อนเริ่ม ให้เกมรับปุ่มได้ · ปุ่มลัด <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>4</kbd></p>
-    <p id="tipPause" hidden>ใช้กับทั้งโหมดกดปุ่มและโหมดคลิก · มีผลทันทีแม้กำลังทำงานอยู่ · ใช้ข้อ 1 กับ 2 พร้อมกันได้</p>
+    <p id="tipPause" hidden><b>หยุดจนหาย</b> เหมาะกับหน้าร้านค้า หรือข้อความกระเป๋าเต็ม · <b>เจอแล้วหยุด</b> เหมาะกับชื่อบอส ถ้าชื่อยังอยู่ จะไม่หยุดซ้ำจนกว่าชื่อจะหายไปแล้วโผล่ใหม่ · ใช้ข้อ 1 กับ 2 พร้อมกันได้ · มีผลทันที</p>
     <p id="tipClick" hidden>คลิกครั้งแรกทันทีที่กดเริ่ม · ใช้ได้กับข้อความที่เป็นตัวหนังสือบนหน้าเว็บ ข้อความที่วาดอยู่ในภาพเกม (canvas) หาไม่เจอ</p>
     <p>ระหว่างทำงาน Edge จะขึ้นแถบว่ากำลังดีบัก เป็นเรื่องปกติ ถ้ากด <b>ยกเลิก</b> ที่แถบนั้น ทุกอย่างจะหยุด</p>
   </footer>
+
+  <template id="ruleTpl">
+    <div class="rule">
+      <span class="input"><input class="r-text" type="text" placeholder="คำที่เจอ เช่น ชื่อบอส" autocomplete="off"></span>
+      <div class="rule-row">
+        <select class="r-mode">
+          <option value="until">หยุดจนหาย แล้วรอ</option>
+          <option value="fixed">เจอแล้วหยุด</option>
+        </select>
+        <span class="input secs"><input class="r-secs" type="number" min="0" step="1" inputmode="numeric"><em>วิ</em></span>
+        <button class="r-del" title="ลบคำนี้" aria-label="ลบคำนี้">×</button>
+      </div>
+    </div>
+  </template>
 
   <script src="popup.js"></script>
 </body>

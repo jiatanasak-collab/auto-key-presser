@@ -26,6 +26,9 @@
     <button role="tab" id="tab-pause" aria-controls="panel-pause" aria-selected="false">
       พักให้บอท <span class="dot pause" id="dotPause"></span>
     </button>
+    <button role="tab" id="tab-vpn" aria-controls="panel-vpn" aria-selected="false">
+      VPN <span class="dot vpn" id="dotVpn"></span>
+    </button>
   </nav>
 
   <!-- ===== กดปุ่ม ===== -->
@@ -118,13 +121,43 @@
     <p id="pauseNow" class="last" hidden></p>
   </section>
 
+  <!-- ===== VPN ===== -->
+  <section id="panel-vpn" role="tabpanel" aria-labelledby="tab-vpn" hidden>
+    <div class="vpn-status" id="vpnStatus">
+      <span class="vpn-light"></span>
+      <div>
+        <div class="vpn-title" id="vpnTitle">ปิดอยู่</div>
+        <div class="vpn-ip" id="vpnIp">เว็บเห็น IP จริงของเครื่องนี้</div>
+      </div>
+    </div>
+
+    <div class="fields single">
+      <label>
+        <span>รหัสเชื่อมต่อ (ได้จากตอนสร้างเซิร์ฟเวอร์)</span>
+        <span class="input"><input id="vpnCode" type="password" placeholder="https://user:รหัส@ชื่อ.fly.dev:443" autocomplete="off" spellcheck="false"><button id="vpnShow" class="eye" type="button" title="แสดงรหัส" aria-label="แสดงรหัส">แสดง</button></span>
+      </label>
+    </div>
+
+    <div class="block scope">
+      <label class="check"><input type="radio" name="vpnScope" value="all"> <span>ทุกเว็บ</span></label>
+      <label class="check"><input type="radio" name="vpnScope" value="sites"> <span>เฉพาะเว็บที่เลือก</span></label>
+      <textarea id="vpnSites" rows="2" placeholder="เช่น example-game.com (ใส่ได้หลายเว็บ บรรทัดละเว็บ)" spellcheck="false"></textarea>
+    </div>
+
+    <button id="toggleVpnBtn" class="primary">เปิด VPN</button>
+    <div class="row center">
+      <button id="vpnCheckBtn" class="ghost">เช็ก IP</button>
+    </div>
+  </section>
+
   <p id="error" class="error" hidden></p>
 
   <footer>
     <p id="tipKey">คลิกที่หน้าเกม 1 ครั้งก่อนเริ่ม ให้เกมรับปุ่มได้ · ปุ่มลัด <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>4</kbd></p>
     <p id="tipPause" hidden><b>หยุดจนหาย</b> เหมาะกับหน้าร้านค้า หรือข้อความกระเป๋าเต็ม · <b>เจอแล้วหยุด</b> เหมาะกับชื่อบอส ถ้าชื่อยังอยู่ จะไม่หยุดซ้ำจนกว่าชื่อจะหายไปแล้วโผล่ใหม่ · ใช้ข้อ 1 กับ 2 พร้อมกันได้ · มีผลทันที</p>
     <p id="tipClick" hidden>คลิกครั้งแรกทันทีที่กดเริ่ม · ใช้ได้กับข้อความที่เป็นตัวหนังสือบนหน้าเว็บ ข้อความที่วาดอยู่ในภาพเกม (canvas) หาไม่เจอ</p>
-    <p>ระหว่างทำงาน Edge จะขึ้นแถบว่ากำลังดีบัก เป็นเรื่องปกติ ถ้ากด <b>ยกเลิก</b> ที่แถบนั้น ทุกอย่างจะหยุด</p>
+    <p id="tipVpn" hidden>VPN นี้มีผลกับเว็บใน Edge เท่านั้น ไม่รวมโปรแกรมอื่นในเครื่อง · เปิดค้างไว้ได้ ปิด Edge แล้วเปิดใหม่ก็ยังต่ออยู่ · เซิร์ฟเวอร์จะหลับเองเมื่อไม่ได้ใช้ ครั้งแรกที่เปิดอาจช้า 2-3 วิ</p>
+    <p id="tipDebug">ระหว่างทำงาน Edge จะขึ้นแถบว่ากำลังดีบัก เป็นเรื่องปกติ ถ้ากด <b>ยกเลิก</b> ที่แถบนั้น ทุกอย่างจะหยุด</p>
   </footer>
 
   <template id="ruleTpl">

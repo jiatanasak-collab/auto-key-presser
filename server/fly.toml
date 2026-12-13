@@ -1,0 +1,29 @@
+# Fly.io config for akp-vpn. deploy.ps1 fills in app and primary_region.
+app = "akp-vpn"
+primary_region = "sin"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[[services]]
+  internal_port = 8080
+  protocol = "tcp"
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [services.concurrency]
+    type = "connections"
+    soft_limit = 800
+    hard_limit = 1000
+
+  # Fly terminates TLS (free *.fly.dev certificate) and passes plain proxy traffic to :8080
+  [[services.ports]]
+    port = 443
+    handlers = ["tls"]
+    [services.ports.tls_options]
+      alpn = ["http/1.1"]
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

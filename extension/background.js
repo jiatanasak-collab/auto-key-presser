@@ -9,6 +9,8 @@
 //   1) พักเป็นช่วง ๆ   — กด X วินาที แล้วหยุด Y วินาที ให้บอทได้ทำงาน
 //   2) หยุดเมื่อเจอข้อความ — เช่น เจอคำว่า "ร้านค้า" ก็หยุดจนกว่าร้านจะปิด แล้วรออีก Z วินาที
 
+importScripts('vpn.js');
+
 const DEFAULTS = {
   key: '4',
   code: 'Digit4',
@@ -517,6 +519,7 @@ function stateOf(tabId) {
       text: tp?.msg ?? k?.status ?? null,
     },
     version: { running: RUNNING_VERSION, pending: pendingVersion },
+    vpn: vpnState(),
   };
 }
 
@@ -599,6 +602,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         return { find: await testFind(tabId) };
       case 'testPause':
         return { pauseTest: await testPause(tabId) };
+      case 'vpnToggle':
+        return { vpn: await vpnToggle() };
+      case 'vpnCheck':
+        await vpnCheckIp();
+        return { vpn: vpnState() };
       default:
         return { error: 'unknown message' };
     }

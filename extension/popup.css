@@ -28,7 +28,7 @@
 * { box-sizing: border-box; }
 
 body {
-  width: 330px;
+  width: 350px;
   margin: 0;
   padding: 14px 14px 12px;
   font: 13px/1.45 "Segoe UI", "Leelawadee UI", Tahoma, system-ui, sans-serif;
@@ -53,7 +53,7 @@ header {
 
 .tabs {
   display: grid;
-  grid-template-columns: repeat(3, auto);
+  grid-template-columns: repeat(4, auto);
   gap: 4px;
   padding: 3px;
   margin-bottom: 12px;
@@ -66,7 +66,7 @@ header {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 6px 6px;
+  padding: 6px 4px;
   border: 0;
   background: transparent;
   white-space: nowrap;
@@ -373,3 +373,49 @@ footer kbd {
 .r-del:hover { color: var(--stop); border-color: var(--stop); }
 .ghost.add { margin-top: 8px; width: 100%; text-align: center; border-style: dashed; color: var(--muted); }
 .ghost.add:hover { color: var(--accent); }
+
+/* ---------- VPN ---------- */
+.tabs .dot.vpn.on { background: var(--accent); animation: none; }
+.vpn-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--soft);
+}
+.vpn-light {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #9ca3af;
+}
+.vpn-status.on .vpn-light { background: var(--on); box-shadow: 0 0 0 4px color-mix(in srgb, var(--on) 22%, transparent); }
+.vpn-status.bad .vpn-light { background: var(--stop); }
+.vpn-title { font-weight: 700; font-size: 14px; }
+.vpn-ip { font-size: 12px; color: var(--muted); word-break: break-all; font-variant-numeric: tabular-nums; }
+#panel-vpn .fields.single { margin-top: 12px; }
+.eye {
+  flex: none;
+  padding: 2px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+}
+.block.scope { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 0; }
+.block.scope .check input { width: 15px; height: 15px; }
+.block.scope textarea {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 12px/1.4 "Segoe UI", system-ui, sans-serif;
+  resize: vertical;
+}
+.block.scope textarea:disabled { opacity: .45; }
+.row.center { justify-content: center; }

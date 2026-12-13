@@ -1,12 +1,19 @@
 {
   "manifest_version": 3,
   "name": "Auto Key Presser",
-  "version": "1.4.0",
-  "description": "กดปุ่มคีย์บอร์ดอัตโนมัติ และหาข้อความบนหน้าเว็บแล้วคลิกให้ตามเวลาที่ตั้ง",
+  "version": "1.5.0",
+  "description": "กดปุ่มคีย์บอร์ดอัตโนมัติ หาข้อความบนหน้าเว็บแล้วคลิกให้ตามเวลาที่ตั้ง และ VPN ส่วนตัว",
   "permissions": [
     "debugger",
     "storage",
-    "alarms"
+    "alarms",
+    "proxy",
+    "webRequest",
+    "webRequestAuthProvider",
+    "privacy"
+  ],
+  "host_permissions": [
+    "<all_urls>"
   ],
   "background": {
     "service_worker": "background.js"

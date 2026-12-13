@@ -14,6 +14,9 @@ const DEFAULTS = {
   pauseRules: null,
   pauseTexts: '',
   resumeDelay: 3,
+  vpnCode: '',
+  vpnScope: 'all',
+  vpnSites: '',
 };
 
 const $ = (id) => document.getElementById(id);
@@ -49,6 +52,18 @@ const els = {
   workSecs: $('workSecs'),
   restSecs: $('restSecs'),
   pauseNow: $('pauseNow'),
+  dotVpn: $('dotVpn'),
+  tipVpn: $('tipVpn'),
+  tipDebug: $('tipDebug'),
+  vpnStatus: $('vpnStatus'),
+  vpnTitle: $('vpnTitle'),
+  vpnIp: $('vpnIp'),
+  vpnCode: $('vpnCode'),
+  vpnShow: $('vpnShow'),
+  vpnScopes: [...document.querySelectorAll('input[name="vpnScope"]')],
+  vpnSites: $('vpnSites'),
+  toggleVpnBtn: $('toggleVpnBtn'),
+  vpnCheckBtn: $('vpnCheckBtn'),
   error: $('error'),
   chips: [...document.querySelectorAll('.chip')],
 };
@@ -80,6 +95,10 @@ async function init() {
   els.workSecs.value = settings.workSecs;
   els.restSecs.value = settings.restSecs;
   renderRestFields();
+  els.vpnCode.value = settings.vpnCode;
+  els.vpnSites.value = settings.vpnSites;
+  els.vpnScopes.forEach((r) => (r.checked = r.value === settings.vpnScope));
+  renderVpnScope();
   renderKey();
   renderRate();
   showTab(params.get('tab') || settings.popupTab);
@@ -114,6 +133,7 @@ async function init() {
     const row = addRuleRow({ text: '', mode: 'fixed', secs: 5 });
     row.querySelector('.r-text').focus();
   });
+  initVpn();
   els.clickText.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') run(els.toggleClickBtn, 'toggleClick');
   });
@@ -123,7 +143,7 @@ async function init() {
 }
 
 function showTab(name) {
-  if (!['key', 'click', 'pause'].includes(name)) name = 'key';
+  if (!['key', 'click', 'pause', 'vpn'].includes(name)) name = 'key';
   els.tabs.forEach((t) => {
     const on = t.id === `tab-${name}`;
     t.setAttribute('aria-selected', String(on));
@@ -132,6 +152,8 @@ function showTab(name) {
   els.tipKey.hidden = name !== 'key';
   els.tipClick.hidden = name !== 'click';
   els.tipPause.hidden = name !== 'pause';
+  els.tipVpn.hidden = name !== 'vpn';
+  els.tipDebug.hidden = name === 'vpn';
   hideError();
 }
 
@@ -140,7 +162,6 @@ async function send(type) {
 }
 
 async function refresh(checkUpdate = false) {
-  if (tabId == null) return;
   const state = await chrome.runtime.sendMessage({ type: 'getState', tabId, checkUpdate }).catch(() => null);
   if (state && !state.error) renderState(state);
   else if (lastState) renderState(lastState); // อัปเดตตัวนับถอยหลัง
@@ -183,6 +204,8 @@ function renderState(state) {
   const note = $('updateNote');
   note.hidden = !ver.pending;
   if (ver.pending) note.textContent = `มีเวอร์ชันใหม่ v${ver.pending} จะอัปเดตให้เองเมื่อกดหยุดทุกอย่าง`;
+
+  renderVpn(state.vpn);
 
   const pause = state.pause || {};
   els.dotPause.classList.toggle('on', !!pause.active);
@@ -429,4 +452,98 @@ function showError(msg) {
 
 function hideError() {
   els.error.hidden = true;
+}
+
+/* ---------- VPN ---------- */
+
+function initVpn() {
+  els.vpnShow.addEventListener('click', () => {
+    const show = els.vpnCode.type === 'password';
+    els.vpnCode.type = show ? 'text' : 'password';
+    els.vpnShow.textContent = show ? 'ซ่อน' : 'แสดง';
+  });
+  // บันทึกตอนพิมพ์เสร็จ (ถ้าเปิด VPN อยู่ จะต่อใหม่ด้วยค่าใหม่ทันที)
+  els.vpnCode.addEventListener('change', saveVpnFields);
+  els.vpnSites.addEventListener('change', saveVpnFields);
+  els.vpnScopes.forEach((r) =>
+    r.addEventListener('change', () => {
+      renderVpnScope();
+      saveVpnFields();
+    }),
+  );
+  els.vpnCode.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') onToggleVpn();
+  });
+  els.toggleVpnBtn.addEventListener('click', onToggleVpn);
+  els.vpnCheckBtn.addEventListener('click', async () => {
+    hideError();
+    els.vpnCheckBtn.disabled = true;
+    els.vpnIp.textContent = 'กำลังเช็ก…';
+    try {
+      const res = await chrome.runtime.sendMessage({ type: 'vpnCheck' });
+      if (res?.vpn) renderVpn(res.vpn);
+    } finally {
+      els.vpnCheckBtn.disabled = false;
+    }
+  });
+}
+
+function vpnFields() {
+  return {
+    vpnCode: els.vpnCode.value.trim(),
+    vpnScope: els.vpnScopes.find((r) => r.checked)?.value || 'all',
+    vpnSites: els.vpnSites.value.trim(),
+  };
+}
+
+async function saveVpnFields() {
+  const v = vpnFields();
+  if (v.vpnCode === settings.vpnCode && v.vpnScope === settings.vpnScope && v.vpnSites === settings.vpnSites) return;
+  settings = { ...settings, ...v };
+  await chrome.storage.local.set(v);
+}
+
+function renderVpnScope() {
+  els.vpnSites.disabled = vpnFields().vpnScope !== 'sites';
+}
+
+async function onToggleVpn() {
+  hideError();
+  const turningOn = !lastState?.vpn?.on;
+  if (turningOn && !vpnFields().vpnCode) {
+    els.vpnCode.focus();
+    return showError('วางรหัสเชื่อมต่อก่อน');
+  }
+  els.toggleVpnBtn.disabled = true;
+  try {
+    await saveVpnFields();
+    const res = await chrome.runtime.sendMessage({ type: 'vpnToggle' });
+    if (res?.error) showError(res.error);
+    else if (res?.vpn) renderVpn(res.vpn);
+  } finally {
+    els.toggleVpnBtn.disabled = false;
+  }
+}
+
+function renderVpn(v) {
+  if (!v) return;
+  if (lastState) lastState.vpn = v;
+  els.dotVpn.classList.toggle('on', v.on);
+  els.toggleVpnBtn.textContent = v.on ? 'ปิด VPN' : 'เปิด VPN';
+  els.toggleVpnBtn.classList.toggle('running', v.on);
+  els.vpnStatus.className = 'vpn-status' + (v.error ? ' bad' : v.on ? ' on' : '');
+  els.vpnCheckBtn.hidden = !v.on || v.scope !== 'all';
+  if (v.error) {
+    els.vpnTitle.textContent = v.on ? 'เปิดอยู่ แต่มีปัญหา' : 'ต่อไม่ได้';
+    els.vpnIp.textContent = v.error;
+  } else if (v.on) {
+    els.vpnTitle.textContent = 'เชื่อมต่อแล้ว';
+    if (v.checking) els.vpnIp.textContent = 'กำลังเช็ก IP…';
+    else if (v.scope === 'sites') els.vpnIp.textContent = `เฉพาะ ${v.sites.join(', ')}`;
+    else if (v.ip) els.vpnIp.textContent = `IP ที่เว็บเห็น: ${v.ip.ip}${v.ip.where ? ' (' + v.ip.where + ')' : ''}`;
+    else els.vpnIp.textContent = `ผ่าน ${v.host}`;
+  } else {
+    els.vpnTitle.textContent = 'ปิดอยู่';
+    els.vpnIp.textContent = 'เว็บเห็น IP จริงของเครื่องนี้';
+  }
 }

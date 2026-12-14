@@ -12,6 +12,12 @@ const DEFAULTS = {
   workSecs: 20,
   restSecs: 6,
   pauseRules: null,
+  bossName: '',
+  hopChannels: '1-10',
+  hopSkipPK: true,
+  hopGoneSecs: 5,
+  hopLoadSecs: 10,
+  hopSearchSecs: 10,
   pauseTexts: '',
   resumeDelay: 3,
 };
@@ -40,6 +46,19 @@ const els = {
   tipPause: $('tipPause'),
   dotPause: $('dotPause'),
   rules: $('rules'),
+  dotHop: $('dotHop'),
+  tipHop: $('tipHop'),
+  bossName: $('bossName'),
+  hopChannels: $('hopChannels'),
+  hopSkipPK: $('hopSkipPK'),
+  hopGoneSecs: $('hopGoneSecs'),
+  hopLoadSecs: $('hopLoadSecs'),
+  hopSearchSecs: $('hopSearchSecs'),
+  testHopBtn: $('testHopBtn'),
+  hopResult: $('hopResult'),
+  toggleHopBtn: $('toggleHopBtn'),
+  hopCounter: $('hopCounter'),
+  hopStatus: $('hopStatus'),
   addRuleBtn: $('addRuleBtn'),
   ruleTpl: $('ruleTpl'),
   testPauseBtn: $('testPauseBtn'),
@@ -76,6 +95,12 @@ async function init() {
   els.clickText.value = settings.clickText;
   els.clickInterval.value = settings.clickInterval;
   renderRules(initialRules());
+  els.bossName.value = settings.bossName;
+  els.hopChannels.value = settings.hopChannels;
+  els.hopSkipPK.checked = settings.hopSkipPK;
+  els.hopGoneSecs.value = settings.hopGoneSecs;
+  els.hopLoadSecs.value = settings.hopLoadSecs;
+  els.hopSearchSecs.value = settings.hopSearchSecs;
   els.restEnabled.checked = settings.restEnabled;
   els.workSecs.value = settings.workSecs;
   els.restSecs.value = settings.restSecs;
@@ -104,12 +129,16 @@ async function init() {
   [
     els.interval, els.hold, els.clickText, els.clickInterval,
     els.workSecs, els.restSecs,
+    els.bossName, els.hopChannels, els.hopGoneSecs, els.hopLoadSecs, els.hopSearchSecs,
   ].forEach((input) => input.addEventListener('input', onFieldInput));
   els.restEnabled.addEventListener('change', () => {
     renderRestFields();
     flushFields();
   });
   els.testPauseBtn.addEventListener('click', onTestPause);
+  els.hopSkipPK.addEventListener('change', () => flushFields());
+  els.toggleHopBtn.addEventListener('click', () => run(els.toggleHopBtn, 'toggleHop'));
+  els.testHopBtn.addEventListener('click', onTestHop);
   els.addRuleBtn.addEventListener('click', () => {
     const row = addRuleRow({ text: '', mode: 'fixed', secs: 5 });
     row.querySelector('.r-text').focus();
@@ -123,7 +152,7 @@ async function init() {
 }
 
 function showTab(name) {
-  if (!['key', 'click', 'pause'].includes(name)) name = 'key';
+  if (!['key', 'click', 'pause', 'hop'].includes(name)) name = 'key';
   els.tabs.forEach((t) => {
     const on = t.id === `tab-${name}`;
     t.setAttribute('aria-selected', String(on));
@@ -132,6 +161,7 @@ function showTab(name) {
   els.tipKey.hidden = name !== 'key';
   els.tipClick.hidden = name !== 'click';
   els.tipPause.hidden = name !== 'pause';
+  els.tipHop.hidden = name !== 'hop';
   hideError();
 }
 
@@ -178,6 +208,16 @@ function renderState(state) {
     els.clickLast.hidden = true;
   }
 
+  const hop = state.hop || {};
+  els.dotHop.classList.toggle('on', !!hop.running);
+  els.toggleHopBtn.textContent = hop.running ? 'หยุด' : 'เริ่มล่าบอส';
+  els.toggleHopBtn.classList.toggle('running', !!hop.running);
+  els.hopCounter.textContent = hop.running
+    ? `ชาแนลตอนนี้ ${hop.channel ?? '?'} · บอสตาย ${fmt(hop.kills)} ตัว · ย้ายไป ${fmt(hop.hops)} ครั้ง`
+    : '\u00a0';
+  els.hopStatus.hidden = !(hop.running && hop.status);
+  if (hop.running && hop.status) els.hopStatus.textContent = hop.status;
+
   const ver = state.version || {};
   $('version').textContent = ver.running ? 'v' + ver.running : '';
   const note = $('updateNote');
@@ -221,6 +261,36 @@ async function run(btn, type) {
     else renderState(res);
   } finally {
     btn.disabled = false;
+  }
+}
+
+async function onTestHop() {
+  hideError();
+  els.hopResult.className = 'hint';
+  els.hopResult.textContent = 'กำลังทดสอบ… (จะเปิดหน้าย้ายชาแนลแล้วปิด ไม่ย้ายจริง)';
+  els.testHopBtn.disabled = true;
+  try {
+    await flushFields();
+    const res = await send('testHop');
+    if (res?.error) {
+      els.hopResult.textContent = '';
+      return showError(res.error);
+    }
+    const t = res.hopTest;
+    const lines = [];
+    let ok = true;
+    if (t.boss == null) { lines.push('• ยังไม่ได้ใส่ชื่อบอส'); ok = false; }
+    else lines.push(t.boss ? '• ชื่อบอส: เจอบนจอตอนนี้' : '• ชื่อบอส: ตอนนี้ไม่เจอ (ถ้าบอสอยู่บนจอแต่ไม่เจอ แปลว่าใช้ไม่ได้)');
+    if (t.error) { lines.push('• ' + t.error); ok = false; }
+    else {
+      const list = t.cards.map((c) => c.n + (c.isPK ? '(PK)' : '') + (c.isCurrent ? '★' : '')).join(', ');
+      lines.push(`• ปุ่ม CH: เจอ (อยู่ชาแนล ${t.ch ?? '?'})`);
+      lines.push(`• การ์ดชาแนล: เจอ ${t.cards.length} อัน → ${list}`);
+    }
+    els.hopResult.className = 'hint ' + (ok ? 'ok' : 'bad');
+    els.hopResult.textContent = lines.join('\n');
+  } finally {
+    els.testHopBtn.disabled = false;
   }
 }
 
@@ -340,6 +410,12 @@ function readFields() {
     clickText: els.clickText.value.trim(),
     clickInterval: Math.max(1, Math.round(Number(els.clickInterval.value) || DEFAULTS.clickInterval)),
     pauseRules: readRules(),
+    bossName: els.bossName.value.trim(),
+    hopChannels: els.hopChannels.value.trim(),
+    hopSkipPK: els.hopSkipPK.checked,
+    hopGoneSecs: Math.max(1, Math.round(numOr(els.hopGoneSecs.value, DEFAULTS.hopGoneSecs))),
+    hopLoadSecs: Math.max(1, Math.round(numOr(els.hopLoadSecs.value, DEFAULTS.hopLoadSecs))),
+    hopSearchSecs: Math.max(1, Math.round(numOr(els.hopSearchSecs.value, DEFAULTS.hopSearchSecs))),
     restEnabled: els.restEnabled.checked,
     workSecs: Math.max(1, Math.round(Number(els.workSecs.value) || DEFAULTS.workSecs)),
     restSecs: Math.max(1, Math.round(Number(els.restSecs.value) || DEFAULTS.restSecs)),
@@ -397,6 +473,7 @@ function onFieldInput() {
   renderRate();
   els.findResult.textContent = '';
   els.pauseResult.textContent = '';
+  els.hopResult.textContent = '';
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushFields, 300);
 }

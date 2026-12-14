@@ -27,13 +27,20 @@ const DEFAULTS = {
   //                 จะหยุดอีกครั้งก็ต่อเมื่อคำนี้หายไปแล้วโผล่ขึ้นมาใหม่
   pauseRules: null,     // [{ text, mode, secs }]
   pauseTexts: '',       // แบบเก่า (v1.2-1.3) ใช้แปลงเป็น pauseRules
+  // ล่าบอส: บอสตายหรือไม่มีบอส -> ย้ายชาแนลถัดไป
+  bossName: '',
+  hopChannels: '1-10',  // ชาแนลที่จะวน เช่น 1-10 หรือ 1,3,4,6
+  hopSkipPK: true,      // ข้ามชาแนล PK
+  hopGoneSecs: 5,       // ชื่อบอสหายไปนานเท่านี้ ถือว่าบอสตาย
+  hopLoadSecs: 10,      // หลังกดย้าย รอโหลดชาแนลใหม่
+  hopSearchSecs: 10,    // ถ้าไม่เจอบอสภายในเวลานี้ ย้ายต่อ
   resumeDelay: 3,
 };
 
 const PROTOCOL_VERSION = '1.3';
 const GUARD_POLL_MS = 400;
 
-// tabId -> { key: KeyJob|null, click: ClickJob|null, guard: { timer, rules: Map } }
+// tabId -> { key, click, hop: Job|null, guard: { timer, rules: Map } }
 const sessions = new Map();
 
 let cfg = { ...DEFAULTS };
@@ -54,6 +61,12 @@ async function loadCfg() {
   s.restSecs = clamp(num(s.restSecs, DEFAULTS.restSecs), 1, 86_400);
   s.resumeDelay = clamp(num(s.resumeDelay, DEFAULTS.resumeDelay), 0, 3_600);
   s.pauseRules = normalizeRules(s);
+  s.bossName = String(s.bossName || '').replace(/\s+/g, ' ').trim();
+  s.hopList = parseChannels(s.hopChannels);
+  s.hopSkipPK = !!s.hopSkipPK;
+  s.hopGoneSecs = clamp(num(s.hopGoneSecs, DEFAULTS.hopGoneSecs), 1, 3_600);
+  s.hopLoadSecs = clamp(num(s.hopLoadSecs, DEFAULTS.hopLoadSecs), 1, 600);
+  s.hopSearchSecs = clamp(num(s.hopSearchSecs, DEFAULTS.hopSearchSecs), 1, 3_600);
   cfg = s;
   return s;
 }
@@ -69,6 +82,19 @@ function normalizeRules(s) {
       secs: clamp(num(r?.secs, 3), 0, 3_600),
     }))
     .filter((r) => r.text);
+}
+
+// "1-5, 8, 10" -> [1,2,3,4,5,8,10]
+function parseChannels(raw) {
+  const out = new Set();
+  for (const part of String(raw || '').split(/[,\s]+/)) {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(part.trim());
+    if (!m) continue;
+    const a = Number(m[1]);
+    const b = m[2] ? Number(m[2]) : a;
+    for (let n = Math.min(a, b); n <= Math.max(a, b) && n <= 999; n++) if (n > 0) out.add(n);
+  }
+  return [...out].sort((x, y) => x - y);
 }
 
 function parseTexts(raw) {
@@ -91,14 +117,14 @@ async function ensureAttached(tabId) {
   chrome.debugger
     .sendCommand({ tabId }, 'Emulation.setFocusEmulationEnabled', { enabled: true })
     .catch(() => {});
-  sess = { key: null, click: null, guard: { timer: null, rules: new Map() } };
+  sess = { key: null, click: null, hop: null, guard: { timer: null, rules: new Map() } };
   sessions.set(tabId, sess);
   return sess;
 }
 
 async function detachIfIdle(tabId) {
   const sess = sessions.get(tabId);
-  if (!sess || sess.key || sess.click) return updateBadge(tabId);
+  if (!sess || sess.key || sess.click || sess.hop) return updateBadge(tabId);
   sessions.delete(tabId);
   clearTimeout(sess.guard.timer);
   await chrome.debugger.detach({ tabId }).catch(() => {});
@@ -112,6 +138,7 @@ function dropSession(tabId) {
   sessions.delete(tabId);
   if (sess.key) clearTimeout(sess.key.timer);
   if (sess.click) clearTimeout(sess.click.timer);
+  if (sess.hop) clearTimeout(sess.hop.timer);
   clearTimeout(sess.guard.timer);
   updateBadge(tabId);
 }
@@ -177,6 +204,11 @@ function startGuard(tabId) {
 
 // ตอนนี้ต้องหยุดเพราะเจอข้อความหรือไม่ ถ้ามีหลายคำ เลือกคำที่ต้องหยุดนานที่สุด
 function textPause(sess) {
+  if (sess.hop?.phase === 'switching') return { msg: 'กำลังย้ายชาแนล' };
+  return rulePause(sess);
+}
+
+function rulePause(sess) {
   const now = Date.now();
   let best = null;
   for (const rule of cfg.pauseRules) {
@@ -462,6 +494,234 @@ async function testPause(tabId) {
   });
 }
 
+
+/* ---------- ล่าบอส: ย้ายชาแนลอัตโนมัติ ----------
+ * เจอชื่อบอส -> อยู่ตีต่อ
+ * ชื่อบอสหายไปนาน hopGoneSecs วิ -> ถือว่าบอสตาย -> ย้ายชาแนลถัดไป
+ * ย้ายแล้วรอโหลด hopLoadSecs วิ -> หาบอส hopSearchSecs วิ -> ไม่เจอก็ย้ายต่อ
+ * ระหว่างกำลังขายของ (กฎพักให้บอท) จะรอให้เสร็จก่อนค่อยย้าย
+ */
+
+// รันในหน้าเว็บ: หาปุ่ม CH มุมบนขวา (ข้อความแบบ "CH1")
+function findChannelButton() {
+  const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const vis = (el) => {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    const cs = getComputedStyle(el);
+    return cs.visibility !== 'hidden' && cs.display !== 'none';
+  };
+  const hits = [...document.body.querySelectorAll('*')].filter(
+    (el) => /^CH\s*\d+$/i.test(norm(el.innerText)) && vis(el),
+  );
+  const deep = hits.filter((h) => !hits.some((o) => o !== h && h.contains(o)));
+  if (!deep.length) return null;
+  const label = deep[0];
+  const btn = label.closest('button,[role="button"],a,[onclick]') || label.parentElement || label;
+  const r = btn.getBoundingClientRect();
+  return { n: Number(norm(label.innerText).match(/\d+/)[0]), x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+// รันในหน้าเว็บ: อ่านการ์ดในหน้า "ย้ายชาแนล"
+// target = null -> คืนรายการการ์ดทั้งหมด / target = n -> เลื่อนไปที่การ์ด n แล้วคืนตำแหน่งปุ่ม "ย้าย"
+function channelCards(target) {
+  const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const vis = (el) => {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    const cs = getComputedStyle(el);
+    return cs.visibility !== 'hidden' && cs.display !== 'none';
+  };
+  const LABEL = /^(ชาแนล|แชนแนล|ช่อง|channel)\s*(\d+)$/i;
+  const labels = [...document.body.querySelectorAll('*')].filter((el) => LABEL.test(norm(el.innerText)) && vis(el));
+  const deep = labels.filter((l) => !labels.some((o) => o !== l && l.contains(o)));
+  const cards = [];
+  for (const label of deep) {
+    const n = Number(LABEL.exec(norm(label.innerText))[2]);
+    let card = label.parentElement;
+    while (card && card !== document.body) {
+      const t = norm(card.innerText);
+      if ((t.match(/(ชาแนล|แชนแนล|ช่อง|channel)\s*\d+/gi) || []).length > 1) { card = null; break; }
+      if (/ย้าย|อยู่ที่นี่/.test(t)) break;
+      card = card.parentElement;
+    }
+    if (!card || card === document.body) continue;
+    const t = norm(card.innerText);
+    const isCurrent = /อยู่ที่นี่/.test(t);
+    const isPK = /(^|\s)PK(\s|$)/i.test(t.replace(/no\s*pk/gi, ''));
+    const moves = [...card.querySelectorAll('*')].filter((el) => norm(el.innerText) === 'ย้าย' && vis(el));
+    const move = moves.filter((m) => !moves.some((o) => o !== m && m.contains(o)))[0];
+    cards.push({ n, isCurrent, isPK, card, move });
+  }
+  if (target == null) return cards.map(({ n, isCurrent, isPK, move }) => ({ n, isCurrent, isPK, canMove: !!move }));
+  const c = cards.find((x) => x.n === target);
+  if (!c || !c.move) return null;
+  const btn = c.move.closest('button,[role="button"],a,[onclick]') || c.move;
+  btn.scrollIntoView({ block: 'center', behavior: 'instant' });
+  const r = btn.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+async function pressEscape(tabId) {
+  const p = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 };
+  await chrome.debugger.sendCommand({ tabId }, 'Input.dispatchKeyEvent', { ...p, type: 'rawKeyDown' }).catch(() => {});
+  await chrome.debugger.sendCommand({ tabId }, 'Input.dispatchKeyEvent', { ...p, type: 'keyUp' }).catch(() => {});
+}
+
+async function bossVisible(tabId) {
+  const seen = await evaluate(tabId, `(${findVisibleTexts})(${JSON.stringify([cfg.bossName])})`);
+  return !!seen?.[0];
+}
+
+// ลำดับชาแนลถัดไปจากชาแนลปัจจุบัน วนกลับต้นรายการ
+function hopOrder(current) {
+  const list = cfg.hopList;
+  const i = list.findIndex((n) => n > (current ?? 0));
+  const start = i === -1 ? 0 : i;
+  return [...list.slice(start), ...list.slice(0, start)].filter((n) => n !== current);
+}
+
+async function openChannelPanel(tabId) {
+  const ch = await evaluate(tabId, `(${findChannelButton})()`);
+  if (!ch) throw new Error('หาปุ่ม CH มุมบนขวาไม่เจอ');
+  await clickAt(tabId, ch.x, ch.y);
+  for (let i = 0; i < 6; i++) {
+    await sleep(500);
+    const cards = await evaluate(tabId, `(${channelCards})(null)`);
+    if (cards?.length) return { current: ch.n, cards };
+  }
+  throw new Error('กดปุ่ม CH แล้ว แต่หาการ์ดชาแนลไม่เจอ');
+}
+
+async function hopNext(tabId, job) {
+  job.phase = 'switching';
+  job.status = 'กำลังย้ายชาแนล';
+  updateBadge(tabId);
+  let panel;
+  try {
+    panel = await openChannelPanel(tabId);
+  } catch (err) {
+    await pressEscape(tabId);
+    throw err;
+  }
+  const current = panel.cards.find((c) => c.isCurrent)?.n ?? panel.current ?? job.channel;
+  job.channel = current;
+  const byN = new Map(panel.cards.map((c) => [c.n, c]));
+  for (const n of hopOrder(current)) {
+    const c = byN.get(n);
+    if (!c || c.isCurrent || !c.canMove || (cfg.hopSkipPK && c.isPK)) continue;
+    const pos = await evaluate(tabId, `(${channelCards})(${n})`);
+    if (!pos) continue;
+    await clickAt(tabId, pos.x, pos.y);
+    job.channel = n;
+    job.hops++;
+    return n;
+  }
+  await pressEscape(tabId);
+  throw new Error('ไม่มีชาแนลในรายการที่ย้ายไปได้' + (cfg.hopSkipPK ? ' (ข้าม PK อยู่)' : ''));
+}
+
+function setPhase(job, phase, status) {
+  job.phase = phase;
+  job.phaseStart = Date.now();
+  job.status = status;
+}
+
+async function hopTick(tabId, job) {
+  const sess = sessions.get(tabId);
+  if (sess?.hop !== job) return;
+  const now = Date.now();
+  const left = (secs) => Math.max(0, Math.ceil((job.phaseStart + secs * 1000 - now) / 1000));
+  let delay = 500;
+  try {
+    if (job.phase === 'arriving') {
+      if (now - job.phaseStart >= cfg.hopLoadSecs * 1000) setPhase(job, 'searching', 'กำลังหาบอส');
+      else job.status = `ย้ายไปชาแนล ${job.channel} แล้ว รอโหลด ${left(cfg.hopLoadSecs)} วิ`;
+    } else if (job.phase === 'searching' || job.phase === 'present') {
+      const seen = await bossVisible(tabId);
+      if (seen) {
+        if (job.phase !== 'present') setPhase(job, 'present', '');
+        job.lastSeen = now;
+        job.status = `เจอบอสที่ชาแนล ${job.channel ?? '?'} กำลังตี`;
+      } else if (job.phase === 'present') {
+        const gone = (now - job.lastSeen) / 1000;
+        if (gone >= cfg.hopGoneSecs) {
+          job.kills++;
+          job.wantHop = 'บอสตายแล้ว';
+        } else {
+          job.status = `ชื่อบอสหายไป ${Math.floor(gone)} วิ (ครบ ${cfg.hopGoneSecs} วิ ถือว่าตาย)`;
+        }
+      } else if (now - job.phaseStart >= cfg.hopSearchSecs * 1000) {
+        job.wantHop = 'ไม่มีบอสในชาแนลนี้';
+      } else {
+        job.status = `ชาแนล ${job.channel ?? '?'} ยังไม่เจอบอส รออีก ${left(cfg.hopSearchSecs)} วิ`;
+      }
+      if (job.wantHop) {
+        const busy = rulePause(sess);
+        if (busy) {
+          job.status = `${job.wantHop} รอให้บอทเสร็จก่อนย้าย (${busy.msg})`;
+        } else {
+          const why = job.wantHop;
+          job.wantHop = null;
+          const n = await hopNext(tabId, job);
+          setPhase(job, 'arriving', `${why} ย้ายไปชาแนล ${n}`);
+          job.errors = 0;
+        }
+      }
+    }
+  } catch (err) {
+    job.errors++;
+    setPhase(job, 'searching', `ย้ายไม่สำเร็จ: ${err?.message || err} จะลองใหม่`);
+    job.wantHop = job.wantHop || 'ลองย้ายใหม่';
+    delay = 5000;
+  }
+  if (sessions.get(tabId)?.hop !== job) return;
+  updateBadge(tabId);
+  job.timer = setTimeout(() => hopTick(tabId, job), delay);
+}
+
+async function startHop(tabId) {
+  await cfgReady;
+  await loadCfg();
+  if (!cfg.bossName) throw new Error('ใส่ชื่อบอสก่อน');
+  if (cfg.hopList.length < 2) throw new Error('ใส่ชาแนลที่จะวนอย่างน้อย 2 ชาแนล เช่น 1-10');
+  const sess = await ensureAttached(tabId);
+  if (sess.hop) return;
+  const ch = await evaluate(tabId, `(${findChannelButton})()`).catch(() => null);
+  const job = { phase: 'searching', phaseStart: Date.now(), lastSeen: 0, channel: ch?.n ?? null,
+    kills: 0, hops: 0, errors: 0, status: 'กำลังหาบอส', wantHop: null, timer: null };
+  sess.hop = job;
+  startGuard(tabId);
+  await updateBadge(tabId);
+  hopTick(tabId, job);
+}
+
+async function stopHop(tabId) {
+  const sess = sessions.get(tabId);
+  const job = sess?.hop;
+  if (!job) return;
+  sess.hop = null;
+  clearTimeout(job.timer);
+  await detachIfIdle(tabId);
+}
+
+// ทดสอบ: เช็กชื่อบอส ปุ่ม CH และการ์ดชาแนล (เปิดหน้าย้ายชาแนลแล้วปิด ไม่ย้ายจริง)
+async function testHop(tabId) {
+  return withTemporaryAttach(tabId, async () => {
+    const out = { boss: null, ch: null, cards: null, error: null };
+    if (cfg.bossName) out.boss = await bossVisible(tabId);
+    try {
+      const panel = await openChannelPanel(tabId);
+      out.ch = panel.current;
+      out.cards = panel.cards;
+    } catch (err) {
+      out.error = String(err?.message || err);
+    }
+    await pressEscape(tabId);
+    return out;
+  });
+}
+
 /* ---------- ทั่วไป ---------- */
 
 /* ---------- อัปเดตอัตโนมัติ ----------
@@ -501,6 +761,7 @@ function stateOf(tabId) {
   const sess = sessions.get(tabId);
   const k = sess?.key;
   const c = sess?.click;
+  const h = sess?.hop;
   const tp = sess ? textPause(sess) : null;
   return {
     key: { running: !!k, count: k?.count ?? 0, status: k?.status ?? null },
@@ -516,6 +777,14 @@ function stateOf(tabId) {
       active: !!(tp || k?.status),
       text: tp?.msg ?? k?.status ?? null,
     },
+    hop: {
+      running: !!h,
+      phase: h?.phase ?? null,
+      channel: h?.channel ?? null,
+      kills: h?.kills ?? 0,
+      hops: h?.hops ?? 0,
+      status: h?.status ?? null,
+    },
     version: { running: RUNNING_VERSION, pending: pendingVersion },
   };
 }
@@ -524,7 +793,10 @@ async function updateBadge(tabId) {
   const sess = sessions.get(tabId);
   let text = '';
   let color = '#16a34a';
-  if (sess?.key || sess?.click) {
+  if (sess?.hop?.phase === 'switching' || sess?.hop?.phase === 'arriving') {
+    text = 'CH';
+    color = '#7c3aed';
+  } else if (sess?.key || sess?.click) {
     const paused = textPause(sess) || sess.key?.status;
     if (paused) {
       text = 'พัก';
@@ -533,6 +805,9 @@ async function updateBadge(tabId) {
       text = sess.key && sess.click ? 'ALL' : sess.key ? 'ON' : 'CLK';
       if (!sess.key) color = '#b45309';
     }
+  } else if (sess?.hop) {
+    text = 'BOS';
+    color = '#7c3aed';
   }
   try {
     await chrome.action.setBadgeBackgroundColor({ tabId, color });
@@ -597,6 +872,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         return stateOf(tabId);
       case 'testFind':
         return { find: await testFind(tabId) };
+      case 'toggleHop':
+        if (sessions.get(tabId)?.hop) await stopHop(tabId);
+        else await startHop(tabId);
+        return stateOf(tabId);
+      case 'testHop':
+        return { hopTest: await testHop(tabId) };
       case 'testPause':
         return { pauseTest: await testPause(tabId) };
       default:

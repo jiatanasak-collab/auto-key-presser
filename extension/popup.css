@@ -53,7 +53,7 @@ header {
 
 .tabs {
   display: grid;
-  grid-template-columns: repeat(3, auto);
+  grid-template-columns: repeat(4, 1fr);
   gap: 4px;
   padding: 3px;
   margin-bottom: 12px;
@@ -373,3 +373,7 @@ footer kbd {
 .r-del:hover { color: var(--stop); border-color: var(--stop); }
 .ghost.add { margin-top: 8px; width: 100%; text-align: center; border-style: dashed; color: var(--muted); }
 .ghost.add:hover { color: var(--accent); }
+
+.fields.compact { gap: 6px; margin-top: 8px; }
+.check.pk { margin: 8px 0 2px; font-size: 12px; color: var(--fg); }
+#hopResult { white-space: pre-line; }

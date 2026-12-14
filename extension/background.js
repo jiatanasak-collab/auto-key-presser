@@ -562,6 +562,31 @@ function channelCards(target) {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }
 
+// รันในหน้าเว็บ: หาปุ่มยืนยันที่เด้งขึ้นหลังกด "ย้าย" (เช่น ชาแนล PK: "ย้ายไปชาแนล PK")
+function findConfirmButton() {
+  const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const vis = (el) => {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    const cs = getComputedStyle(el);
+    return cs.visibility !== 'hidden' && cs.display !== 'none';
+  };
+  const OK = /^(ย้ายไปชาแนล.*|ยืนยัน.*|ตกลง|ย้ายเลย|confirm|ok|yes)$/i;
+  const hits = [...document.body.querySelectorAll('*')].filter((el) => OK.test(norm(el.innerText)) && vis(el));
+  const deep = hits.filter((h) => !hits.some((o) => o !== h && h.contains(o)));
+  if (!deep.length) return null;
+  // ปุ่มที่อยู่บนสุด (เลเยอร์หน้าสุด) คือปุ่มของหน้าต่างยืนยัน
+  for (const el of deep.reverse()) {
+    const btn = el.closest('button,[role="button"],a,[onclick]') || el;
+    const r = btn.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    const top = document.elementFromPoint(x, y);
+    if (top && (btn === top || btn.contains(top) || top.contains(btn))) return { x, y, text: norm(el.innerText) };
+  }
+  return null;
+}
+
 async function pressEscape(tabId) {
   const p = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 };
   await chrome.debugger.sendCommand({ tabId }, 'Input.dispatchKeyEvent', { ...p, type: 'rawKeyDown' }).catch(() => {});
@@ -613,6 +638,15 @@ async function hopNext(tabId, job) {
     const pos = await evaluate(tabId, `(${channelCards})(${n})`);
     if (!pos) continue;
     await clickAt(tabId, pos.x, pos.y);
+    // บางชาแนล (เช่น PK) จะมีหน้าต่างให้กดยืนยันอีกครั้ง
+    for (let i = 0; i < 5; i++) {
+      await sleep(400);
+      const ok = await evaluate(tabId, `(${findConfirmButton})()`).catch(() => null);
+      if (ok) {
+        await clickAt(tabId, ok.x, ok.y);
+        break;
+      }
+    }
     job.channel = n;
     job.hops++;
     return n;

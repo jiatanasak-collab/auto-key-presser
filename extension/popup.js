@@ -280,7 +280,12 @@ async function onTestHop() {
     const lines = [];
     let ok = true;
     if (t.boss == null) { lines.push('• ยังไม่ได้ใส่ชื่อบอส'); ok = false; }
-    else lines.push(t.boss ? '• ชื่อบอส: เจอบนจอตอนนี้' : '• ชื่อบอส: ตอนนี้ไม่เจอ (ถ้าบอสอยู่บนจอแต่ไม่เจอ แปลว่าใช้ไม่ได้)');
+    else {
+      for (const b of t.boss) {
+        lines.push(b.n ? `• ${b.name}: เจอบนจอ ${b.n} ตัว` : `• ${b.name}: ตอนนี้ไม่เจอ`);
+      }
+      if (!t.boss.some((b) => b.n)) lines.push('  (ถ้าบอสอยู่บนจอแต่ขึ้นว่าไม่เจอ แปลว่าหาชื่อนี้ไม่ได้)');
+    }
     if (t.error) { lines.push('• ' + t.error); ok = false; }
     else {
       const list = t.cards.map((c) => c.n + (c.isPK ? '(PK)' : '') + (c.isCurrent ? '★' : '')).join(', ');

@@ -28,7 +28,7 @@ const DEFAULTS = {
   pauseRules: null,     // [{ text, mode, secs }]
   pauseTexts: '',       // แบบเก่า (v1.2-1.3) ใช้แปลงเป็น pauseRules
   // ล่าบอส: บอสตายหรือไม่มีบอส -> ย้ายชาแนลถัดไป
-  bossName: '',
+  bossName: '',         // ชื่อบอส หลายตัวคั่นด้วย , เช่น "First Pig, Red Boar"
   hopChannels: '1-10',  // ชาแนลที่จะวน เช่น 1-10 หรือ 1,3,4,6
   hopSkipPK: true,      // ข้ามชาแนล PK
   hopGoneSecs: 5,       // ชื่อบอสหายไปนานเท่านี้ ถือว่าบอสตาย
@@ -62,6 +62,7 @@ async function loadCfg() {
   s.resumeDelay = clamp(num(s.resumeDelay, DEFAULTS.resumeDelay), 0, 3_600);
   s.pauseRules = normalizeRules(s);
   s.bossName = String(s.bossName || '').replace(/\s+/g, ' ').trim();
+  s.bossNames = [...new Set(parseTexts(s.bossName))];
   s.hopList = parseChannels(s.hopChannels);
   s.hopSkipPK = !!s.hopSkipPK;
   s.hopGoneSecs = clamp(num(s.hopGoneSecs, DEFAULTS.hopGoneSecs), 1, 3_600);
@@ -593,10 +594,27 @@ async function pressEscape(tabId) {
   await chrome.debugger.sendCommand({ tabId }, 'Input.dispatchKeyEvent', { ...p, type: 'keyUp' }).catch(() => {});
 }
 
-async function bossVisible(tabId) {
-  const seen = await evaluate(tabId, `(${findVisibleTexts})(${JSON.stringify([cfg.bossName])})`);
-  return !!seen?.[0];
+// รันในหน้าเว็บ: นับว่าแต่ละชื่อขึ้นบนจอกี่ครั้ง (บอสชื่อเดียวกันหลายตัวก็นับแยก)
+function countVisibleTexts(texts) {
+  const body = (document.body && document.body.innerText) || '';
+  const page = body.replace(/\s+/g, ' ').toLowerCase();
+  return texts.map((t) => {
+    const q = t.toLowerCase();
+    let n = 0;
+    for (let i = page.indexOf(q); i !== -1; i = page.indexOf(q, i + q.length)) n++;
+    return n;
+  });
 }
+
+// { total, byName: [{ name, n }] }
+async function bossCounts(tabId) {
+  const counts = await evaluate(tabId, `(${countVisibleTexts})(${JSON.stringify(cfg.bossNames)})`);
+  const byName = cfg.bossNames.map((name, i) => ({ name, n: counts?.[i] || 0 }));
+  return { total: byName.reduce((a, b) => a + b.n, 0), byName };
+}
+
+const describeBosses = (byName) =>
+  byName.filter((b) => b.n).map((b) => (b.n > 1 ? `${b.name} ×${b.n}` : b.name)).join(', ');
 
 // ลำดับชาแนลถัดไปจากชาแนลปัจจุบัน วนกลับต้นรายการ
 function hopOrder(current) {
@@ -669,21 +687,26 @@ async function hopTick(tabId, job) {
   let delay = 500;
   try {
     if (job.phase === 'arriving') {
-      if (now - job.phaseStart >= cfg.hopLoadSecs * 1000) setPhase(job, 'searching', 'กำลังหาบอส');
+      if (now - job.phaseStart >= cfg.hopLoadSecs * 1000) {
+        setPhase(job, 'searching', 'กำลังหาบอส');
+        job.seenMax = new Map();
+      }
       else job.status = `ย้ายไปชาแนล ${job.channel} แล้ว รอโหลด ${left(cfg.hopLoadSecs)} วิ`;
     } else if (job.phase === 'searching' || job.phase === 'present') {
-      const seen = await bossVisible(tabId);
-      if (seen) {
+      const { total, byName } = await bossCounts(tabId);
+      // จำว่าในชาแนลนี้เคยเห็นบอสแต่ละชื่อพร้อมกันมากสุดกี่ตัว ใช้นับจำนวนบอสที่ตาย
+      for (const b of byName) job.seenMax.set(b.name, Math.max(job.seenMax.get(b.name) || 0, b.n));
+      if (total > 0) {
         if (job.phase !== 'present') setPhase(job, 'present', '');
         job.lastSeen = now;
-        job.status = `เจอบอสที่ชาแนล ${job.channel ?? '?'} กำลังตี`;
+        job.wantHop = null;
+        job.status = `เจอบอส ${total} ตัว ที่ชาแนล ${job.channel ?? '?'}: ${describeBosses(byName)}`;
       } else if (job.phase === 'present') {
         const gone = (now - job.lastSeen) / 1000;
         if (gone >= cfg.hopGoneSecs) {
-          job.kills++;
-          job.wantHop = 'บอสตายแล้ว';
+          job.wantHop = cfg.bossNames.length > 1 ? 'บอสตายหมดแล้ว' : 'บอสตายแล้ว';
         } else {
-          job.status = `ชื่อบอสหายไป ${Math.floor(gone)} วิ (ครบ ${cfg.hopGoneSecs} วิ ถือว่าตาย)`;
+          job.status = `ไม่เห็นบอสแล้ว ${Math.floor(gone)} วิ (ครบ ${cfg.hopGoneSecs} วิ ถือว่าตายหมด)`;
         }
       } else if (now - job.phaseStart >= cfg.hopSearchSecs * 1000) {
         job.wantHop = 'ไม่มีบอสในชาแนลนี้';
@@ -697,6 +720,11 @@ async function hopTick(tabId, job) {
         } else {
           const why = job.wantHop;
           job.wantHop = null;
+          if (job.phase === 'present') {
+            let killed = 0;
+            for (const n of job.seenMax.values()) killed += n;
+            job.kills += killed;
+          }
           const n = await hopNext(tabId, job);
           setPhase(job, 'arriving', `${why} ย้ายไปชาแนล ${n}`);
           job.errors = 0;
@@ -717,13 +745,13 @@ async function hopTick(tabId, job) {
 async function startHop(tabId) {
   await cfgReady;
   await loadCfg();
-  if (!cfg.bossName) throw new Error('ใส่ชื่อบอสก่อน');
+  if (!cfg.bossNames.length) throw new Error('ใส่ชื่อบอสก่อน');
   if (cfg.hopList.length < 2) throw new Error('ใส่ชาแนลที่จะวนอย่างน้อย 2 ชาแนล เช่น 1-10');
   const sess = await ensureAttached(tabId);
   if (sess.hop) return;
   const ch = await evaluate(tabId, `(${findChannelButton})()`).catch(() => null);
   const job = { phase: 'searching', phaseStart: Date.now(), lastSeen: 0, channel: ch?.n ?? null,
-    kills: 0, hops: 0, errors: 0, status: 'กำลังหาบอส', wantHop: null, timer: null };
+    kills: 0, hops: 0, errors: 0, status: 'กำลังหาบอส', wantHop: null, timer: null, seenMax: new Map() };
   sess.hop = job;
   startGuard(tabId);
   await updateBadge(tabId);
@@ -743,7 +771,7 @@ async function stopHop(tabId) {
 async function testHop(tabId) {
   return withTemporaryAttach(tabId, async () => {
     const out = { boss: null, ch: null, cards: null, error: null };
-    if (cfg.bossName) out.boss = await bossVisible(tabId);
+    if (cfg.bossNames.length) out.boss = (await bossCounts(tabId)).byName;
     try {
       const panel = await openChannelPanel(tabId);
       out.ch = panel.current;

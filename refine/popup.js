@@ -1,4 +1,4 @@
-const DEFAULTS = { target: 7, buttonText: 'Refine', delaySecs: 1.5, stopIfRisk: true };
+const DEFAULTS = { target: 7, buttonText: 'Refine', delaySecs: 1.5, stopIfRisk: true, autoNext: true, kind: '' };
 const $ = (id) => document.getElementById(id);
 let tabId = null;
 let saveTimer = null;
@@ -15,6 +15,9 @@ async function init() {
   $('buttonText').value = s.buttonText;
   $('delaySecs').value = s.delaySecs;
   $('stopIfRisk').checked = s.stopIfRisk;
+  $('autoNext').checked = s.autoNext;
+  $('kind').value = s.kind;
+  renderKind();
   renderChips();
 
   ['target', 'buttonText', 'delaySecs'].forEach((id) => $(id).addEventListener('input', () => {
@@ -23,6 +26,8 @@ async function init() {
     saveTimer = setTimeout(save, 300);
   }));
   $('stopIfRisk').addEventListener('change', save);
+  $('autoNext').addEventListener('change', () => { renderKind(); save(); });
+  $('kind').addEventListener('change', save);
   document.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => {
     $('target').value = c.dataset.t;
     renderChips();
@@ -41,12 +46,19 @@ function values() {
     buttonText: $('buttonText').value.trim() || DEFAULTS.buttonText,
     delaySecs: Math.max(0, Number($('delaySecs').value) || 0),
     stopIfRisk: $('stopIfRisk').checked,
+    autoNext: $('autoNext').checked,
+    kind: $('kind').value,
   };
 }
 
 async function save() {
   clearTimeout(saveTimer);
   await chrome.storage.local.set(values());
+}
+
+function renderKind() {
+  $('kindRow').classList.toggle('off', !$('autoNext').checked);
+  $('kind').disabled = !$('autoNext').checked;
 }
 
 function renderChips() {
@@ -79,6 +91,7 @@ function render(st) {
   $('sSuccess').textContent = j.success;
   $('sFail').textContent = j.fail;
   $('history').textContent = (j.history || []).join('  ');
+  $('itemsDone').textContent = j.items ? `ตีถึงเป้าแล้ว ${j.items} ชิ้น` : '';
 }
 
 async function onToggle() {
@@ -111,7 +124,10 @@ async function onTest() {
     const t = res.test;
     const lines = [];
     let ok = true;
-    if (t.level == null) { lines.push('• ระดับของ: ไม่เจอ (เลือกของในหน้าต่าง Craftsman ก่อน)'); ok = false; }
+    if (t.level == null) {
+      if (values().autoNext && t.cells.length) lines.push('• ระดับของ: ยังไม่ได้เลือกของ (ตอนเริ่มจะเลือกชิ้นแรกให้เอง)');
+      else { lines.push('• ระดับของ: ไม่เจอ (เลือกของในหน้าต่าง Craftsman ก่อน)'); ok = false; }
+    }
     else lines.push(`• ระดับของ: +${t.level} > +${t.next}`);
     if (!t.button) { lines.push(`• ปุ่ม "${t.buttonText}": ไม่เจอ`); ok = false; }
     else {
@@ -121,6 +137,15 @@ async function onTest() {
       lines.push(b);
     }
     lines.push(t.failTag ? `• ถ้าพลาด: ${t.failTag}${t.risky ? ' ⚠ ของอาจพัง' : ''}` : '• ป้าย Fail: ไม่เจอ');
+    const target = values().target;
+    const todo = t.cells.filter((c) => c.level < target).length;
+    lines.push(t.cells.length
+      ? `• ของในกระเป๋า: เจอ ${t.cells.length} ชิ้น ยังไม่ถึง +${target} อีก ${todo} ชิ้น`
+      : '• ของในกระเป๋า: ไม่เจอ (เลือกชิ้นถัดไปเองไม่ได้)');
+    if (!ok || !t.cells.length) {
+      const d = t.debug || {};
+      lines.push(`ข้อมูลสำหรับส่งให้ผู้ทำ: frames=${d.frames} cross=${d.crossOrigin} | refine=${JSON.stringify(d.refineTexts)} | plus=${JSON.stringify(d.plusTexts)}`);
+    }
     out.className = 'hint ' + (ok ? 'ok' : 'bad');
     out.textContent = lines.join('\n');
   } finally {

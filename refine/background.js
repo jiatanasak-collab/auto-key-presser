@@ -9,6 +9,8 @@ const DEFAULTS = {
   buttonText: 'Refine',  // ข้อความบนปุ่มตีบวก
   delaySecs: 1.5,        // รอหลังผลออก ก่อนกดครั้งถัดไป
   stopIfRisk: true,      // หยุดถ้าป้าย "Fail = ..." บอกว่าของจะพัง/หาย
+  autoNext: true,        // ถึงเป้าแล้ว เลือกของชิ้นถัดไปในกระเป๋าให้เอง
+  kind: '',              // เลือกเฉพาะป้ายนี้ (Special / Normal) ว่าง = ทุกชิ้น
 };
 
 const PROTOCOL_VERSION = '1.3';
@@ -24,98 +26,153 @@ async function getCfg() {
   s.buttonText = String(s.buttonText || DEFAULTS.buttonText).trim();
   s.delaySecs = clamp(num(s.delaySecs, DEFAULTS.delaySecs), 0, 60);
   s.stopIfRisk = !!s.stopIfRisk;
+  s.autoNext = !!s.autoNext;
+  s.kind = String(s.kind || '').trim().toLowerCase();
   return s;
 }
 
-/* ---------- ฟังก์ชันที่ส่งไปรันในหน้าเว็บ (ห้ามอ้างตัวแปรนอกฟังก์ชัน) ---------- */
+/* ---------- ฟังก์ชันที่ส่งไปรันในหน้าเว็บ (ห้ามอ้างตัวแปรนอกฟังก์ชัน) ----------
+ * ทุกฟังก์ชันค้นทั้งหน้าหลักและ iframe ที่อยู่โดเมนเดียวกัน (ตำแหน่งคลิกแปลงเป็นพิกัดหน้าหลักให้แล้ว)
+ */
 
-// อ่านหน้าต่างตีบวก: ระดับตอนนี้, ป้าย Fail, ปุ่ม Refine
-// scroll = true -> เลื่อนให้เห็นปุ่มก่อนคืนตำแหน่ง
-function readRefinePanel(buttonText, scroll) {
-  const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+// ใช้ร่วมกัน: ส่งเป็นข้อความแล้วประกอบในหน้าเว็บ
+const PAGE_HELPERS = `
+  const norm = (s) => String(s || '').replace(/\\s+/g, ' ').trim();
+  const letters = (s) => norm(String(s || '').replace(/[^\\p{L}\\p{N}+\\s]/gu, ' ')).toLowerCase();
+  const frames = [];
+  let crossOrigin = 0;
+  (function walk(doc, ox, oy) {
+    frames.push({ doc, ox, oy });
+    for (const f of doc.querySelectorAll('iframe,frame')) {
+      try {
+        const d = f.contentDocument;
+        if (!d || !d.body) { crossOrigin++; continue; }
+        const r = f.getBoundingClientRect();
+        walk(d, ox + r.left + f.clientLeft, oy + r.top + f.clientTop);
+      } catch (e) { crossOrigin++; }
+    }
+  })(document, 0, 0);
+  const offsetOf = (el) => frames.find((f) => f.doc === el.ownerDocument) || frames[0];
   const vis = (el) => {
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) return false;
-    const cs = getComputedStyle(el);
-    return cs.visibility !== 'hidden' && cs.display !== 'none';
+    const cs = el.ownerDocument.defaultView.getComputedStyle(el);
+    return cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) !== 0;
   };
+  const all = [];
+  for (const f of frames) for (const el of f.doc.body.querySelectorAll('*')) if (!/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(el.tagName)) all.push(el);
   const deepest = (els) => els.filter((e) => !els.some((o) => o !== e && e.contains(o)));
-  const all = [...document.body.querySelectorAll('*')].filter((el) => !/^(SCRIPT|STYLE)$/.test(el.tagName));
+  const clickable = (el) => el.closest('button,[role="button"],a,[onclick]') || el;
+  // ตำแหน่งกลางปุ่มในพิกัดหน้าหลัก + เช็กว่ามีอะไรบังไหม
+  const pointOf = (el) => {
+    const r = el.getBoundingClientRect();
+    const f = offsetOf(el);
+    const lx = r.left + r.width / 2, ly = r.top + r.height / 2;
+    const top = el.ownerDocument.elementFromPoint(lx, ly);
+    const view = el.ownerDocument.defaultView;
+    return {
+      x: f.ox + lx, y: f.oy + ly,
+      covered: !!top && !(el === top || el.contains(top) || top.contains(el)),
+      inView: ly >= 0 && ly <= view.innerHeight && lx >= 0 && lx <= view.innerWidth,
+    };
+  };
+`;
 
-  // ระดับ: "+0 > +1" (รองรับ > → › ➜)
-  const LV = /^\+(\d+)\s*[>→›➜»]\s*\+(\d+)/;
-  const lv = deepest(all.filter((el) => LV.test(norm(el.innerText)) && vis(el)))[0];
+// อ่านหน้าต่างตีบวก: ระดับตอนนี้, ป้าย Fail, ปุ่ม Refine
+function readRefinePanel(buttonText, scroll) {
+  /*HELPERS*/
+  // ระดับ: "+0 > +1" ลูกศรอาจเป็นรูป จึงยอมให้มีอะไรคั่นก็ได้ แต่ต้องเป็น +N ตามด้วย +(N+1)
   let level = null;
   let next = null;
-  if (lv) {
-    const m = LV.exec(norm(lv.innerText));
+  const LV = /^\+(\d+)[^\d+]{0,6}\+(\d+)/;
+  const lvCands = deepest(all.filter((el) => {
+    const m = LV.exec(norm(el.innerText));
+    return m && Number(m[2]) === Number(m[1]) + 1 && vis(el);
+  }));
+  if (lvCands[0]) {
+    const m = LV.exec(norm(lvCands[0].innerText));
     level = Number(m[1]);
     next = Number(m[2]);
   }
 
-  // ป้าย "Fail = item kept"
-  const FT = /^(fail|ล้มเหลว|พลาด|ตีพลาด)\s*[=:]\s*(.{1,60})$/i;
-  const ft = deepest(all.filter((el) => FT.test(norm(el.innerText)) && vis(el)))[0];
+  const FT = /^(fail|failing|ล้มเหลว|พลาด|ตีพลาด)\b.{0,70}$/i;
+  const ft = deepest(all.filter((el) => FT.test(norm(el.innerText)) && /[=:]/.test(el.innerText) && vis(el)))[0];
   const failTag = ft ? norm(ft.innerText) : null;
 
-  // ปุ่ม Refine: ข้อความตรงกัน ไม่ใช่แท็บด้านบน เลือกอันที่ใหญ่ที่สุด
-  const q = buttonText.toLowerCase();
-  const labels = deepest(all.filter((el) => norm(el.innerText).toLowerCase() === q && vis(el)));
+  // ปุ่ม Refine: ข้อความ (ตัดไอคอนออก) ตรงกับที่ตั้งไว้ เลือกอันที่ใหญ่สุด (ปุ่มใหญ่ ไม่ใช่แท็บด้านบน)
+  const q = letters(buttonText);
+  const labels = deepest(all.filter((el) => letters(el.innerText) === q && vis(el)));
   let best = null;
   for (const l of labels) {
-    if (l.closest('[role="tab"],[role="tablist"]')) continue;
-    const btn = l.closest('button,[role="button"],a,[onclick]') || l;
+    const btn = clickable(l);
     const r = btn.getBoundingClientRect();
-    const area = r.width * r.height;
-    if (!best || area > best.area) best = { btn, area };
+    const tabish = !!btn.closest('[role="tab"],[role="tablist"]');
+    const score = r.width * r.height * (tabish ? 0.01 : 1);
+    if (!best || score > best.score) best = { btn, score };
   }
   let button = null;
   if (best) {
     const b = best.btn;
     if (scroll) b.scrollIntoView({ block: 'center', behavior: 'instant' });
-    const r = b.getBoundingClientRect();
-    const cs = getComputedStyle(b);
-    const disabled =
-      b.disabled === true ||
-      b.getAttribute('aria-disabled') === 'true' ||
-      cs.pointerEvents === 'none' ||
-      cs.cursor === 'not-allowed';
-    const x = r.left + r.width / 2;
-    const y = r.top + r.height / 2;
-    const top = document.elementFromPoint(x, y);
-    const covered = !!top && !(b === top || b.contains(top) || top.contains(b));
-    const inView = y >= 0 && y <= innerHeight && x >= 0 && x <= innerWidth;
-    button = { x, y, disabled, covered, inView };
+    const cs = b.ownerDocument.defaultView.getComputedStyle(b);
+    const disabled = b.disabled === true || b.getAttribute('aria-disabled') === 'true' ||
+      cs.pointerEvents === 'none' || cs.cursor === 'not-allowed';
+    button = { ...pointOf(b), disabled, candidates: labels.length };
   }
 
-  // ลายนิ้วมือของข้อความทั้งหน้า ใช้ดูว่ากดแล้วมีอะไรเปลี่ยนไหม
-  const text = norm(document.body.innerText);
+  const text = frames.map((f) => f.doc.body.innerText).join('|');
   let hash = 0;
   for (let i = 0; i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) | 0;
 
-  return { level, next, failTag, button, hash };
+  // ข้อมูลช่วยหาสาเหตุ ตอนกดทดสอบ
+  const debug = {
+    frames: frames.length, crossOrigin,
+    refineTexts: [...new Set(deepest(all.filter((el) => /refine|ตีบวก/i.test(el.innerText || '') && norm(el.innerText).length < 30 && vis(el))).map((el) => norm(el.innerText)))].slice(0, 6),
+    plusTexts: [...new Set(deepest(all.filter((el) => /^\+\d+/.test(norm(el.innerText)) && norm(el.innerText).length < 30 && vis(el))).map((el) => norm(el.innerText)))].slice(0, 6),
+  };
+  return { level, next, failTag, button, hash, debug };
+}
+
+// ช่องของในกระเป๋า: หาจากป้าย Special / Normal ใต้รูปของแต่ละช่อง
+// index = null -> คืนรายการช่อง / index = n -> เลื่อนไปช่อง n แล้วคืนตำแหน่งให้คลิก
+function bagCells(index) {
+  /*HELPERS*/
+  const TAG = /^(special|normal|rare|epic|unique|legend\w*|mythic\w*|common|uncommon|ธรรมดา|พิเศษ)$/i;
+  const tags = deepest(all.filter((el) => TAG.test(norm(el.innerText)) && vis(el)));
+  const cells = [];
+  for (const t of tags) {
+    let cell = t.parentElement;
+    // ขึ้นไปจนเจอกล่องที่มีป้ายแค่อันเดียว (กล่องของช่องนั้น)
+    while (cell && cell.parentElement) {
+      const up = cell.parentElement;
+      const n = tags.filter((o) => up.contains(o)).length;
+      if (n > 1) break;
+      cell = up;
+    }
+    if (!cell || cells.some((c) => c.cell === cell)) continue;
+    const m = /\+(\d+)/.exec(norm(cell.innerText));
+    cells.push({ cell, level: m ? Number(m[1]) : 0, kind: norm(t.innerText) });
+  }
+  if (index == null) return cells.map(({ level, kind }, i) => ({ i, level, kind }));
+  const c = cells[index];
+  if (!c) return null;
+  c.cell.scrollIntoView({ block: 'center', behavior: 'instant' });
+  return pointOf(clickable(c.cell));
 }
 
 // ปุ่มปิดหน้าต่างผลลัพธ์ที่อาจเด้งขึ้นหลังตีบวก (เลือกเฉพาะปุ่มที่อยู่บนสุด)
 function findResultButton() {
-  const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  /*HELPERS*/
   const OK = /^(ok|okay|confirm|close|continue|ตกลง|ยืนยัน|ปิด|ต่อไป|รับทราบ)$/i;
-  const hits = [...document.body.querySelectorAll('*')].filter((el) => {
-    if (!OK.test(norm(el.innerText))) return false;
-    const r = el.getBoundingClientRect();
-    return r.width && r.height;
-  });
-  const deep = hits.filter((h) => !hits.some((o) => o !== h && h.contains(o)));
-  for (const el of deep.reverse()) {
-    const btn = el.closest('button,[role="button"],a,[onclick]') || el;
-    const r = btn.getBoundingClientRect();
-    const x = r.left + r.width / 2;
-    const y = r.top + r.height / 2;
-    const top = document.elementFromPoint(x, y);
-    if (top && (btn === top || btn.contains(top) || top.contains(btn))) return { x, y };
+  const hits = deepest(all.filter((el) => OK.test(letters(el.innerText)) && vis(el)));
+  for (const el of hits.reverse()) {
+    const p = pointOf(clickable(el));
+    if (!p.covered && p.inView) return p;
   }
   return null;
 }
+
+const pageFn = (fn) => fn.toString().replace('/*HELPERS*/', PAGE_HELPERS);
 
 /* ---------- debugger ---------- */
 
@@ -126,7 +183,10 @@ async function evaluate(tabId, expression) {
 }
 
 const read = (tabId, cfg, scroll = false) =>
-  evaluate(tabId, `(${readRefinePanel})(${JSON.stringify(cfg.buttonText)}, ${scroll})`);
+  evaluate(tabId, `(${pageFn(readRefinePanel)})(${JSON.stringify(cfg.buttonText)}, ${scroll})`);
+const resultButton = (tabId) => evaluate(tabId, `(${pageFn(findResultButton)})()`);
+const listCells = (tabId) => evaluate(tabId, `(${pageFn(bagCells)})(null)`);
+const cellPoint = (tabId, i) => evaluate(tabId, `(${pageFn(bagCells)})(${i})`);
 
 async function clickAt(tabId, x, y) {
   const t = { tabId };
@@ -160,6 +220,41 @@ function riskyFail(tag) {
   return /destroy|lost|break|broken|vanish|disappear|พัง|หาย|แตก|สลาย/.test(t);
 }
 
+// เลือกของชิ้นถัดไปที่ยังไม่ถึงเป้า คืน true ถ้าเลือกได้
+async function pickNext(tabId, job, cfg, why) {
+  const cells = (await listCells(tabId)) || [];
+  const cands = cells.filter((c) => c.level < cfg.target && !job.skip.has(c.i) && (!cfg.kind || c.kind.toLowerCase() === cfg.kind));
+  if (!cands.length) {
+    const left = cells.filter((c) => c.level < cfg.target && (!cfg.kind || c.kind.toLowerCase() === cfg.kind)).length;
+    finish(tabId, job, cells.length
+      ? `เสร็จหมดแล้ว! ตีถึง +${cfg.target} ไป ${job.items} ชิ้น` + (left ? ` (ข้าม ${left} ชิ้น)` : '')
+      : 'หาช่องของในกระเป๋าไม่เจอ (ป้าย Special / Normal)', cells.length > 0);
+    return false;
+  }
+  const c = cands[0];
+  // เลือกช่องเดิมซ้ำโดยไม่ได้ตีเลย แปลว่าเลือกไม่ติด ให้ข้ามช่องนี้
+  if (job.lastPick === c.i && job.attemptsAtPick === job.attempts) {
+    job.pickRepeat = (job.pickRepeat || 0) + 1;
+    if (job.pickRepeat >= 3) {
+      job.skip.add(c.i);
+      job.pickRepeat = 0;
+      return pickNext(tabId, job, cfg, why);
+    }
+  } else {
+    job.pickRepeat = 0;
+  }
+  job.lastPick = c.i;
+  job.attemptsAtPick = job.attempts;
+  const pos = await cellPoint(tabId, c.i);
+  if (!pos) {
+    job.skip.add(c.i);
+    return pickNext(tabId, job, cfg, why);
+  }
+  await clickAt(tabId, pos.x, pos.y);
+  job.status = `${why} → เลือกชิ้นถัดไป (ช่องที่ ${c.i + 1}, +${c.level})`;
+  return true;
+}
+
 function finish(tabId, job, status, ok) {
   job.done = true;
   job.status = status;
@@ -175,6 +270,11 @@ async function loop(tabId, job) {
     const info = await read(tabId, cfg, true);
     if (info.level != null) job.level = info.level;
 
+    if (info.level == null && cfg.autoNext && job.misses === 0 && job.attempts === 0 && job.items === 0) {
+      job.misses++;
+      if (await pickNext(tabId, job, cfg, 'ยังไม่ได้เลือกของ')) job.timer = setTimeout(() => loop(tabId, job), 1000);
+      return;
+    }
     if (info.level == null) {
       job.misses++;
       job.status = 'หาระดับของ (+N > +M) ไม่เจอ เลือกของในหน้าต่าง Craftsman ก่อน';
@@ -183,10 +283,17 @@ async function loop(tabId, job) {
       return;
     }
     if (info.level >= cfg.target) {
-      return finish(tabId, job, `สำเร็จ! ของถึง +${info.level} แล้ว (เป้าหมาย +${cfg.target})`, true);
+      if (!cfg.autoNext) return finish(tabId, job, `สำเร็จ! ของถึง +${info.level} แล้ว (เป้าหมาย +${cfg.target})`, true);
+      if (job.attempts > job.attemptsAtPick) job.items++;
+      job.attemptsAtPick = job.attempts;
+      if (await pickNext(tabId, job, cfg, `ชิ้นนี้ถึง +${info.level} แล้ว`)) job.timer = setTimeout(() => loop(tabId, job), 1000);
+      return;
     }
     if (cfg.stopIfRisk && riskyFail(info.failTag)) {
-      return finish(tabId, job, `หยุดก่อน: ระดับ +${info.level} ถ้าพลาดของอาจพัง (${info.failTag})`);
+      if (!cfg.autoNext) return finish(tabId, job, `หยุดก่อน: ระดับ +${info.level} ถ้าพลาดของอาจพัง (${info.failTag})`);
+      if (job.lastPick != null) job.skip.add(job.lastPick);
+      if (await pickNext(tabId, job, cfg, `ข้ามชิ้นนี้ที่ +${info.level} (ถ้าพลาดอาจพัง)`)) job.timer = setTimeout(() => loop(tabId, job), 1000);
+      return;
     }
     if (!info.button) {
       job.misses++;
@@ -197,7 +304,7 @@ async function loop(tabId, job) {
     }
     if (info.button.covered) {
       // มีหน้าต่างผลลัพธ์บังอยู่ ลองกดปิด
-      const ok = await evaluate(tabId, `(${findResultButton})()`);
+      const ok = await resultButton(tabId);
       if (ok) await clickAt(tabId, ok.x, ok.y);
       job.timer = setTimeout(() => loop(tabId, job), 600);
       return;
@@ -220,7 +327,7 @@ async function loop(tabId, job) {
     while (Date.now() - t0 < 8000) {
       await sleep(300);
       if (sessions.get(tabId) !== job) return;
-      const ok = await evaluate(tabId, `(${findResultButton})()`).catch(() => null);
+      const ok = await resultButton(tabId).catch(() => null);
       if (ok) {
         await clickAt(tabId, ok.x, ok.y);
         changed = true;
@@ -268,6 +375,7 @@ async function start(tabId) {
   const job = {
     level: null, target: null, attempts: 0, success: 0, fail: 0, misses: 0, noChange: 0,
     history: [], status: 'เริ่มตีบวก', done: false, ok: false, timer: null,
+    items: 0, skip: new Set(), lastPick: null, attemptsAtPick: 0,
   };
   sessions.set(tabId, job);
   lastResult.delete(tabId);
@@ -293,7 +401,8 @@ async function test(tabId) {
   await attach(tabId);
   try {
     const info = await read(tabId, cfg, false);
-    return { ...info, risky: riskyFail(info.failTag), buttonText: cfg.buttonText };
+    const cells = (await listCells(tabId)) || [];
+    return { ...info, risky: riskyFail(info.failTag), buttonText: cfg.buttonText, cells };
   } finally {
     await chrome.debugger.detach({ tabId }).catch(() => {});
   }
@@ -310,7 +419,7 @@ function stateOf(tabId) {
     running: sessions.has(tabId),
     job: job && {
       level: job.level, target: job.target, attempts: job.attempts, success: job.success, fail: job.fail,
-      history: job.history, status: job.status, done: job.done, ok: job.ok,
+      history: job.history, status: job.status, done: job.done, ok: job.ok, items: job.items,
     },
     version: { running: RUNNING_VERSION, pending: pendingVersion },
   };

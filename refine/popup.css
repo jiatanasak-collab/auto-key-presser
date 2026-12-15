@@ -401,3 +401,7 @@ footer kbd {
 .history { margin: 6px 0 0; font-size: 11.5px; color: var(--muted); text-align: center; word-spacing: 2px; }
 .status.done { color: var(--on); font-weight: 600; }
 #testResult { white-space: pre-line; }
+
+.kind-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 2px 24px; font-size: 12px; color: var(--muted); }
+.kind-row select { padding: 4px 6px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--fg); font: inherit; }
+.kind-row.off { opacity: .45; }

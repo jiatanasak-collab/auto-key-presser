@@ -15,7 +15,7 @@
   </header>
   <p id="updateNote" class="update-note" hidden></p>
 
-  <p class="intro">เปิดหน้าต่าง Craftsman แล้วเลือกของที่จะตีไว้ก่อน ระบบจะกดปุ่ม Refine ให้ซ้ำ ๆ จนของถึงระดับที่ตั้ง แล้วหยุดเอง</p>
+  <p class="intro">เปิดหน้าต่าง Craftsman แท็บ Refine ไว้ ระบบจะกดปุ่ม Refine ซ้ำ ๆ จนของถึงระดับที่ตั้ง แล้วเลือกชิ้นต่อไปในกระเป๋าให้เอง จนครบทุกชิ้น</p>
 
   <div class="target-row">
     <span class="label" style="margin:0">ตีถึง</span>
@@ -39,8 +39,20 @@
     </label>
   </div>
   <label class="check pk">
+    <input id="autoNext" type="checkbox">
+    <span>ถึงเป้าแล้ว เลือกชิ้นถัดไปในกระเป๋าให้เอง</span>
+  </label>
+  <label class="inline kind-row" id="kindRow">
+    <span>เลือกเฉพาะของป้าย</span>
+    <select id="kind">
+      <option value="">ทุกชิ้น</option>
+      <option value="special">Special</option>
+      <option value="normal">Normal</option>
+    </select>
+  </label>
+  <label class="check pk">
     <input id="stopIfRisk" type="checkbox">
-    <span>หยุดถ้าตีพลาดแล้วของอาจพัง/หาย</span>
+    <span>ถ้าพลาดแล้วของอาจพัง/หาย ไม่ตีชิ้นนั้นต่อ</span>
   </label>
 
   <div class="row">
@@ -58,13 +70,14 @@
       <div><b id="sSuccess">0</b>สำเร็จ</div>
       <div><b id="sFail">0</b>พลาด</div>
     </div>
+    <p id="itemsDone" class="counter"></p>
     <p id="history" class="history"></p>
   </div>
 
   <p id="error" class="error" hidden></p>
 
   <footer>
-    <p>ตีทีละชิ้น ถึงเป้าแล้วหยุด เลือกชิ้นถัดไปแล้วกดเริ่มใหม่ · ระบบเลื่อนหาปุ่ม Refine ให้เอง</p>
+    <p>ระบบเลื่อนหาปุ่ม Refine และช่องของในกระเป๋าให้เอง · หยุดเองเมื่อครบทุกชิ้น หรือวัตถุดิบหมด</p>
     <p>ใช้พร้อม Auto Key Presser ได้ แต่ควรหยุดกดปุ่มระหว่างตีบวก กันปุ่มลัดในเกมไปปิดหน้าต่าง Craftsman</p>
   </footer>
 

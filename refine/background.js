@@ -172,6 +172,45 @@ function findResultButton() {
   return null;
 }
 
+// หน้าต่างยืนยันที่เด้งขึ้นหลังกด Refine (เช่น +6 → +7: "Refine with level-drop risk")
+// คืนตำแหน่งปุ่มยืนยัน ปุ่มยกเลิก และระดับ +a → +b ที่เขียนในหน้าต่าง
+function findRiskConfirm(mainText) {
+  /*HELPERS*/
+  const main = letters(mainText);
+  const OK = /^(refine .+|confirm.*|yes.*|proceed.*|continue.*|ยืนยัน.*|ตีบวกต่อ.*|ตีต่อ.*)$/;
+  const CANCEL = /^(cancel|no|back|ยกเลิก|ไม่)$/;
+  const oks = deepest(all.filter((el) => {
+    const t = letters(el.innerText);
+    return t !== main && OK.test(t) && vis(el) && !el.closest('[role="tab"],[role="tablist"]');
+  }));
+  for (const el of oks.reverse()) {
+    const btn = clickable(el);
+    const p = pointOf(btn);
+    if (p.covered || !p.inView) continue;
+    // กล่องของหน้าต่างนี้ = ตัวแม่ที่มีทั้งปุ่มยกเลิก และระดับ +a → +b
+    // ต้องเห็นระดับในหน้าต่าง ถึงจะถือว่าเป็นหน้าต่างยืนยันตีบวกจริง (กันกดแท็บ "Refine G")
+    const LVL = /\+(\d+)\s*(?:to|→|->|>|›|➜|ไป)\s*\+(\d+)/i;
+    let box = btn.parentElement;
+    let cancel = null;
+    let m = null;
+    while (box && box !== box.ownerDocument.body) {
+      if (!cancel) cancel = deepest([...box.querySelectorAll('*')].filter((x) => CANCEL.test(letters(x.innerText)) && vis(x)))[0];
+      if (cancel) {
+        m = LVL.exec(norm(box.innerText));
+        if (m) break;
+      }
+      box = box.parentElement;
+    }
+    if (!cancel || !m || Number(m[2]) !== Number(m[1]) + 1) continue;
+    return {
+      ok: p, cancel: pointOf(clickable(cancel)),
+      from: m ? Number(m[1]) : null, to: m ? Number(m[2]) : null,
+      label: norm(el.innerText),
+    };
+  }
+  return null;
+}
+
 const pageFn = (fn) => fn.toString().replace('/*HELPERS*/', PAGE_HELPERS);
 
 /* ---------- debugger ---------- */
@@ -185,6 +224,7 @@ async function evaluate(tabId, expression) {
 const read = (tabId, cfg, scroll = false) =>
   evaluate(tabId, `(${pageFn(readRefinePanel)})(${JSON.stringify(cfg.buttonText)}, ${scroll})`);
 const resultButton = (tabId) => evaluate(tabId, `(${pageFn(findResultButton)})()`);
+const riskConfirm = (tabId, cfg) => evaluate(tabId, `(${pageFn(findRiskConfirm)})(${JSON.stringify(cfg.buttonText)})`);
 const listCells = (tabId) => evaluate(tabId, `(${pageFn(bagCells)})(null)`);
 const cellPoint = (tabId, i) => evaluate(tabId, `(${pageFn(bagCells)})(${i})`);
 
@@ -303,6 +343,13 @@ async function loop(tabId, job) {
       return;
     }
     if (info.button.covered) {
+      // มีหน้าต่างยืนยันค้างอยู่ (ไม่ได้มาจากการกดรอบนี้) -> กดยกเลิกเพื่อความปลอดภัย
+      const cf = await riskConfirm(tabId, cfg).catch(() => null);
+      if (cf) {
+        await clickAt(tabId, cf.cancel.x, cf.cancel.y);
+        job.timer = setTimeout(() => loop(tabId, job), 600);
+        return;
+      }
       // มีหน้าต่างผลลัพธ์บังอยู่ ลองกดปิด
       const ok = await resultButton(tabId);
       if (ok) await clickAt(tabId, ok.x, ok.y);
@@ -323,10 +370,35 @@ async function loop(tabId, job) {
     // รอผล: ระดับเปลี่ยน หรือข้อความในหน้าเปลี่ยน (เช่น จำนวนวัตถุดิบลดลง)
     let after = null;
     let changed = false;
-    const t0 = Date.now();
+    let t0 = Date.now();
+    let baseHash = before.hash;
+    let confirmed = false;
     while (Date.now() - t0 < 8000) {
       await sleep(300);
       if (sessions.get(tabId) !== job) return;
+      // หน้าต่างยืนยัน (เช่น ตี +6 → +7 มีความเสี่ยงระดับตก) -> กดยืนยัน ถ้าไม่เกินเป้า
+      if (!confirmed) {
+        const cf = await riskConfirm(tabId, cfg).catch(() => null);
+        if (cf) {
+          const to = cf.to ?? before.level + 1;
+          const from = cf.from ?? before.level;
+          if (to > cfg.target || from !== before.level) {
+            await clickAt(tabId, cf.cancel.x, cf.cancel.y);
+            job.attempts--;
+            return finish(tabId, job, `กดยกเลิกให้แล้ว: หน้าต่างถามจะตี +${from} → +${to} ซึ่งเกินเป้า +${cfg.target}`);
+          }
+          await clickAt(tabId, cf.ok.x, cf.ok.y);
+          confirmed = true;
+          job.confirms = (job.confirms || 0) + 1;
+          job.status = `กด "${cf.label}" แล้ว กำลังตี +${from} → +${to}`;
+          await sleep(300);
+          const base = await read(tabId, cfg).catch(() => null);
+          if (base) baseHash = base.hash;
+          t0 = Date.now();
+          changed = false;
+          continue;
+        }
+      }
       const ok = await resultButton(tabId).catch(() => null);
       if (ok) {
         await clickAt(tabId, ok.x, ok.y);
@@ -336,7 +408,7 @@ async function loop(tabId, job) {
       after = await read(tabId, cfg).catch(() => null);
       if (!after) continue;
       if (after.level != null && after.level !== before.level) break;
-      if (after.hash !== before.hash) changed = true;
+      if (after.hash !== baseHash) changed = true;
       if (changed && Date.now() - t0 > 1500) break; // หน้าเปลี่ยนแล้วแต่ระดับเท่าเดิม = พลาด
     }
 

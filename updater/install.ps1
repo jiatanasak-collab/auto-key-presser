@@ -1,5 +1,5 @@
 # Auto Key Presser - one-time installer
-#  1. downloads the extension to %LOCALAPPDATA%\AutoKeyPresser\extension
+#  1. downloads the extensions to %LOCALAPPDATA%\AutoKeyPresser\extension and \refine
 #  2. creates a scheduled task that checks GitHub for updates every hour
 #  3. opens Edge's extensions page so you can "Load unpacked" that folder once
 
@@ -8,6 +8,7 @@ $Repo   = 'jiatanasak-collab/auto-key-presser'
 $Branch = 'main'
 $Root   = Join-Path $env:LOCALAPPDATA 'AutoKeyPresser'
 $Dest   = Join-Path $Root 'extension'
+$Refine = Join-Path $Root 'refine'
 $Task   = 'AutoKeyPresser Updater'
 $Base   = "https://raw.githubusercontent.com/$Repo/$Branch/updater"
 
@@ -21,10 +22,15 @@ foreach ($f in 'update.ps1', 'run-hidden.vbs') {
   Invoke-WebRequest -UseBasicParsing "$Base/$f`?t=$([DateTime]::UtcNow.Ticks)" -OutFile (Join-Path $Root $f)
 }
 
-Write-Host '[1/3] Downloading the extension...'
+Write-Host '[1/3] Downloading the extensions...'
 & (Join-Path $Root 'update.ps1') -Force
-$ver = (Get-Content (Join-Path $Dest 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
-Write-Host "      OK  v$ver  ->  $Dest" -ForegroundColor Green
+foreach ($d in $Dest, $Refine) {
+  $mf = Join-Path $d 'manifest.json'
+  if (Test-Path $mf) {
+    $m = Get-Content $mf -Raw -Encoding UTF8 | ConvertFrom-Json
+    Write-Host "      OK  $($m.name) v$($m.version)  ->  $d" -ForegroundColor Green
+  }
+}
 
 Write-Host '[2/3] Creating hourly auto-update task...'
 $vbs = Join-Path $Root 'run-hidden.vbs'
@@ -45,14 +51,15 @@ try {
   Write-Host '      Auto-update will not run. Try running install.bat again (right-click > Run as administrator).' -ForegroundColor Yellow
 }
 
-Write-Host '[3/3] Last step, only once:'
-Set-Clipboard -Value $Dest
+Write-Host '[3/3] Last step, only once per extension:'
+Set-Clipboard -Value $Refine
 Write-Host '      In Edge (edge://extensions):' -ForegroundColor Cyan
-Write-Host '        - Remove the old "Auto Key Presser" if you have one'
 Write-Host '        - Turn on "Developer mode"'
-Write-Host '        - Click "Load unpacked", paste this folder path (already copied):'
-Write-Host "          $Dest" -ForegroundColor White
-Start-Process explorer.exe $Dest
+Write-Host '        - Click "Load unpacked" and pick each folder that is not loaded yet:'
+Write-Host "          Auto Key Presser : $Dest" -ForegroundColor White
+Write-Host "          Auto Refine      : $Refine   (path already copied, paste with Ctrl+V)" -ForegroundColor White
+Write-Host '        - Skip a folder if that extension already shows "Loaded from" this path'
+Start-Process explorer.exe $Root
 try { Start-Process 'msedge.exe' 'edge://extensions' } catch {}
 Write-Host ''
 Write-Host 'Done. From now on the extension updates itself.' -ForegroundColor Green

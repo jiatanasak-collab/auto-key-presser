@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <title>Auto Refine</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="icons/icon32.png" alt="" width="20" height="20">
+      <span>Auto Refine · ตีบวก</span>
+    </div>
+    <span id="version" class="version"></span>
+  </header>
+  <p id="updateNote" class="update-note" hidden></p>
+
+  <p class="intro">เปิดหน้าต่าง Craftsman แล้วเลือกของที่จะตีไว้ก่อน ระบบจะกดปุ่ม Refine ให้ซ้ำ ๆ จนของถึงระดับที่ตั้ง แล้วหยุดเอง</p>
+
+  <div class="target-row">
+    <span class="label" style="margin:0">ตีถึง</span>
+    <span class="big">+<input id="target" type="number" min="1" max="99" step="1" inputmode="numeric"></span>
+    <div class="steps">
+      <button class="chip" data-t="5">+5</button>
+      <button class="chip" data-t="6">+6</button>
+      <button class="chip" data-t="7">+7</button>
+      <button class="chip" data-t="8">+8</button>
+    </div>
+  </div>
+
+  <div class="fields single compact">
+    <label class="inline">
+      <span>รอระหว่างครั้ง</span>
+      <span class="input small"><input id="delaySecs" type="number" min="0" step="0.5" inputmode="decimal"><em>วิ</em></span>
+    </label>
+    <label class="inline">
+      <span>ข้อความบนปุ่มตีบวก</span>
+      <span class="input small" style="width:120px"><input id="buttonText" type="text" autocomplete="off"></span>
+    </label>
+  </div>
+  <label class="check pk">
+    <input id="stopIfRisk" type="checkbox">
+    <span>หยุดถ้าตีพลาดแล้วของอาจพัง/หาย</span>
+  </label>
+
+  <div class="row">
+    <button id="testBtn" class="ghost">ทดสอบ</button>
+    <span id="testResult" class="hint"></span>
+  </div>
+
+  <button id="toggleBtn" class="primary">เริ่มตีบวก</button>
+
+  <div id="runBox" hidden>
+    <div class="progress"><i id="bar"></i></div>
+    <p id="status" class="counter"></p>
+    <div class="stats">
+      <div><b id="sAttempts">0</b>ตีไป</div>
+      <div><b id="sSuccess">0</b>สำเร็จ</div>
+      <div><b id="sFail">0</b>พลาด</div>
+    </div>
+    <p id="history" class="history"></p>
+  </div>
+
+  <p id="error" class="error" hidden></p>
+
+  <footer>
+    <p>ตีทีละชิ้น ถึงเป้าแล้วหยุด เลือกชิ้นถัดไปแล้วกดเริ่มใหม่ · ระบบเลื่อนหาปุ่ม Refine ให้เอง</p>
+    <p>ใช้พร้อม Auto Key Presser ได้ แต่ควรหยุดกดปุ่มระหว่างตีบวก กันปุ่มลัดในเกมไปปิดหน้าต่าง Craftsman</p>
+  </footer>
+
+  <script src="popup.js"></script>
+</body>
+</html>

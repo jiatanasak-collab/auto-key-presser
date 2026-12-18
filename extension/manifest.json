@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Auto Key Presser",
-  "version": "1.6.1",
+  "version": "1.7.0",
   "description": "กดปุ่มคีย์บอร์ดอัตโนมัติ และหาข้อความบนหน้าเว็บแล้วคลิกให้ตามเวลาที่ตั้ง",
   "permissions": [
     "debugger",

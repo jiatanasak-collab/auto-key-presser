@@ -28,7 +28,7 @@ const DEFAULTS = {
   pauseRules: null,     // [{ text, mode, secs }]
   pauseTexts: '',       // แบบเก่า (v1.2-1.3) ใช้แปลงเป็น pauseRules
   // ล่าบอส: บอสตายหรือไม่มีบอส -> ย้ายชาแนลถัดไป
-  bossName: '',         // ชื่อบอส หลายตัวคั่นด้วย , เช่น "First Pig, Red Boar"
+  bossName: '',         // ชื่อบอส หลายตัวคั่นด้วย , ชื่อเดียวกันคนละภาษาคั่นด้วย / เช่น "First Pig / หมูป่า, Red Boar"
   hopChannels: '1-10',  // ชาแนลที่จะวน เช่น 1-10 หรือ 1,3,4,6
   hopSkipPK: true,      // ข้ามชาแนล PK
   hopGoneSecs: 5,       // ชื่อบอสหายไปนานเท่านี้ ถือว่าบอสตาย
@@ -156,10 +156,11 @@ async function evaluate(tabId, expression) {
 /* ---------- เฝ้าดูข้อความที่ทำให้หยุด ---------- */
 
 // รันในหน้าเว็บ: คืน true/false ของแต่ละคำว่ามองเห็นอยู่บนหน้าหรือไม่
+// คำเดียวกันหลายภาษาคั่นด้วย / เช่น "Shop / ร้านค้า" เจอคำไหนก็นับว่าเจอ
 function findVisibleTexts(texts) {
   const body = (document.body && document.body.innerText) || '';
   const page = body.replace(/\s+/g, ' ').toLowerCase();
-  return texts.map((t) => page.includes(t.toLowerCase()));
+  return texts.map((t) => t.toLowerCase().split('/').map((a) => a.trim()).filter(Boolean).some((a) => page.includes(a)));
 }
 
 // สถานะของแต่ละกฎ เก็บแยกตามคำ (เปลี่ยนลำดับหรือเพิ่มคำแล้วสถานะไม่หาย)
@@ -512,12 +513,19 @@ function findChannelButton() {
     const cs = getComputedStyle(el);
     return cs.visibility !== 'hidden' && cs.display !== 'none';
   };
-  const hits = [...document.body.querySelectorAll('*')].filter(
-    (el) => /^CH\s*\d+$/i.test(norm(el.innerText)) && vis(el),
-  );
-  const deep = hits.filter((h) => !hits.some((o) => o !== h && h.contains(o)));
+  // ไทย/อังกฤษ: "CH1", "CH.1", "Ch 1" หรือ "ชาแนล 1", "Channel 1"
+  const STRICT = /^CH\s*\.?\s*\d+$/i;
+  const LOOSE = /^(ชาแนล|แชนแนล|แชแนล|ช่อง|channel|ch)\s*\.?\s*:?\s*\d+$/i;
+  const find = (re) => {
+    const hits = [...document.body.querySelectorAll('*')].filter((el) => re.test(norm(el.innerText)) && vis(el));
+    return hits.filter((h) => !hits.some((o) => o !== h && h.contains(o)));
+  };
+  let deep = find(STRICT);
+  if (!deep.length) deep = find(LOOSE);
   if (!deep.length) return null;
-  const label = deep[0];
+  // ปุ่มอยู่มุมบนขวา: เลือกอันที่อยู่บน-ขวาสุด
+  const at = (el) => { const r = el.getBoundingClientRect(); return r.right - r.top * 2; };
+  const label = deep.sort((a, b) => at(b) - at(a))[0];
   const btn = label.closest('button,[role="button"],a,[onclick]') || label.parentElement || label;
   const r = btn.getBoundingClientRect();
   return { n: Number(norm(label.innerText).match(/\d+/)[0]), x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -533,7 +541,12 @@ function channelCards(target) {
     const cs = getComputedStyle(el);
     return cs.visibility !== 'hidden' && cs.display !== 'none';
   };
-  const LABEL = /^(ชาแนล|แชนแนล|ช่อง|channel)\s*(\d+)$/i;
+  // รองรับเกมภาษาไทยและอังกฤษ
+  const LABEL = /^(ชาแนล|แชนแนล|แชแนล|ช่อง|channel|ch)\s*\.?\s*:?\s*(\d+)$/i;
+  const LABEL_ANY = /(ชาแนล|แชนแนล|แชแนล|ช่อง|channel)\s*\.?\s*:?\s*\d+/gi;
+  const CURRENT = /อยู่ที่นี่|ปัจจุบัน|\b(current|you are here|here|joined|connected)\b/i;
+  const MOVE = /^(ย้าย|ย้ายเลย|เข้า|เข้าร่วม|เปลี่ยน|ไป|เลือก|move|join|enter|switch|change|go|select)$/i;
+  const words = (s) => norm(String(s || '').replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ')).toLowerCase();
   const labels = [...document.body.querySelectorAll('*')].filter((el) => LABEL.test(norm(el.innerText)) && vis(el));
   const deep = labels.filter((l) => !labels.some((o) => o !== l && l.contains(o)));
   const cards = [];
@@ -542,15 +555,15 @@ function channelCards(target) {
     let card = label.parentElement;
     while (card && card !== document.body) {
       const t = norm(card.innerText);
-      if ((t.match(/(ชาแนล|แชนแนล|ช่อง|channel)\s*\d+/gi) || []).length > 1) { card = null; break; }
-      if (/ย้าย|อยู่ที่นี่/.test(t)) break;
+      if ((t.match(LABEL_ANY) || []).length > 1) { card = null; break; }
+      if (CURRENT.test(t) || [...card.querySelectorAll('*')].some((el) => MOVE.test(words(el.innerText)))) break;
       card = card.parentElement;
     }
     if (!card || card === document.body) continue;
     const t = norm(card.innerText);
-    const isCurrent = /อยู่ที่นี่/.test(t);
-    const isPK = /(^|\s)PK(\s|$)/i.test(t.replace(/no\s*pk/gi, ''));
-    const moves = [...card.querySelectorAll('*')].filter((el) => norm(el.innerText) === 'ย้าย' && vis(el));
+    const isCurrent = CURRENT.test(t);
+    const isPK = /(^|[^a-z])(PK|PVP)([^a-z]|$)|พีเค/i.test(t.replace(/(no|non)[\s-]*(pk|pvp)/gi, ''));
+    const moves = [...card.querySelectorAll('*')].filter((el) => MOVE.test(words(el.innerText)) && vis(el));
     const move = moves.filter((m) => !moves.some((o) => o !== m && m.contains(o)))[0];
     cards.push({ n, isCurrent, isPK, card, move });
   }
@@ -572,8 +585,10 @@ function findConfirmButton() {
     const cs = getComputedStyle(el);
     return cs.visibility !== 'hidden' && cs.display !== 'none';
   };
-  const OK = /^(ย้ายไปชาแนล.*|ยืนยัน.*|ตกลง|ย้ายเลย|confirm|ok|yes)$/i;
-  const hits = [...document.body.querySelectorAll('*')].filter((el) => OK.test(norm(el.innerText)) && vis(el));
+  // ไทย: "ย้ายไปชาแนล PK" / อังกฤษ: "Move to PK Channel" (ไม่ใส่คำเดี่ยว ๆ อย่าง "Move" กันไปกดปุ่มของการ์ดอื่น)
+  const OK = /^(ย้ายไป.+|ยืนยัน.*|ตกลง|ย้ายเลย|เข้าเลย|confirm.*|ok|okay|yes.*|move to .+|go to .+|switch to .+|enter .+|join .+|change to .+)$/i;
+  const words = (s) => norm(String(s || '').replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' '));
+  const hits = [...document.body.querySelectorAll('*')].filter((el) => OK.test(words(el.innerText)) && vis(el));
   const deep = hits.filter((h) => !hits.some((o) => o !== h && h.contains(o)));
   if (!deep.length) return null;
   // ปุ่มที่อยู่บนสุด (เลเยอร์หน้าสุด) คือปุ่มของหน้าต่างยืนยัน
@@ -583,7 +598,7 @@ function findConfirmButton() {
     const x = r.left + r.width / 2;
     const y = r.top + r.height / 2;
     const top = document.elementFromPoint(x, y);
-    if (top && (btn === top || btn.contains(top) || top.contains(btn))) return { x, y, text: norm(el.innerText) };
+    if (top && (btn === top || btn.contains(top) || top.contains(btn))) return { x, y, text: words(el.innerText) };
   }
   return null;
 }
@@ -595,15 +610,16 @@ async function pressEscape(tabId) {
 }
 
 // รันในหน้าเว็บ: นับว่าแต่ละชื่อขึ้นบนจอกี่ครั้ง (บอสชื่อเดียวกันหลายตัวก็นับแยก)
+// ชื่อเดียวกันหลายภาษาคั่นด้วย / เช่น "First Pig / หมูป่าตัวแรก" นับจากชื่อที่เจอเยอะสุด
 function countVisibleTexts(texts) {
   const body = (document.body && document.body.innerText) || '';
   const page = body.replace(/\s+/g, ' ').toLowerCase();
-  return texts.map((t) => {
-    const q = t.toLowerCase();
+  const count = (q) => {
     let n = 0;
     for (let i = page.indexOf(q); i !== -1; i = page.indexOf(q, i + q.length)) n++;
     return n;
-  });
+  };
+  return texts.map((t) => Math.max(0, ...t.toLowerCase().split('/').map((a) => a.trim()).filter(Boolean).map(count)));
 }
 
 // { total, byName: [{ name, n }] }

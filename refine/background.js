@@ -6,7 +6,7 @@
 
 const DEFAULTS = {
   target: 7,             // ตีถึง +N แล้วหยุด
-  buttonText: 'Refine',  // ข้อความบนปุ่มตีบวก
+  buttonText: 'Refine, ตีบวก',  // ข้อความบนปุ่มตีบวก หลายแบบคั่นด้วย , (เกมภาษาไทย/อังกฤษ)
   delaySecs: 1.5,        // รอหลังผลออก ก่อนกดครั้งถัดไป
   stopIfRisk: true,      // หยุดถ้าป้าย "Fail = ..." บอกว่าของจะพัง/หาย
   autoNext: true,        // ถึงเป้าแล้ว เลือกของชิ้นถัดไปในกระเป๋าให้เอง
@@ -24,6 +24,8 @@ async function getCfg() {
   const s = await chrome.storage.local.get(DEFAULTS);
   s.target = clamp(Math.round(num(s.target, DEFAULTS.target)), 1, 99);
   s.buttonText = String(s.buttonText || DEFAULTS.buttonText).trim();
+  // ใช้ได้ทั้งเกมภาษาไทยและอังกฤษ: เติมคำมาตรฐานให้เสมอ
+  s.buttonTexts = [...new Set([...s.buttonText.split(/[,/]/), 'Refine', 'ตีบวก'].map((t) => t.trim()).filter(Boolean))];
   s.delaySecs = clamp(num(s.delaySecs, DEFAULTS.delaySecs), 0, 60);
   s.stopIfRisk = !!s.stopIfRisk;
   s.autoNext = !!s.autoNext;
@@ -38,7 +40,7 @@ async function getCfg() {
 // ใช้ร่วมกัน: ส่งเป็นข้อความแล้วประกอบในหน้าเว็บ
 const PAGE_HELPERS = `
   const norm = (s) => String(s || '').replace(/\\s+/g, ' ').trim();
-  const letters = (s) => norm(String(s || '').replace(/[^\\p{L}\\p{N}+\\s]/gu, ' ')).toLowerCase();
+  const letters = (s) => norm(String(s || '').replace(/[^\\p{L}\\p{M}\\p{N}+\\s]/gu, ' ')).toLowerCase();
   const frames = [];
   let crossOrigin = 0;
   (function walk(doc, ox, oy) {
@@ -95,13 +97,14 @@ function readRefinePanel(buttonText, scroll) {
     next = Number(m[2]);
   }
 
-  const FT = /^(fail|failing|ล้มเหลว|พลาด|ตีพลาด)\b.{0,70}$/i;
+  // ไทย/อังกฤษ: "Fail = item kept" / "ล้มเหลว = ไอเทมคงอยู่" / "หากล้มเหลว: ..."
+  const FT = /^(fail|failure|failing|if (it )?fails|on fail|(ถ้า|หาก|เมื่อ)?(ตี)?(ล้มเหลว|พลาด|ไม่สำเร็จ|ไม่ติด))(?![a-z]).{0,70}$/i;
   const ft = deepest(all.filter((el) => FT.test(norm(el.innerText)) && /[=:]/.test(el.innerText) && vis(el)))[0];
   const failTag = ft ? norm(ft.innerText) : null;
 
   // ปุ่ม Refine: ข้อความ (ตัดไอคอนออก) ตรงกับที่ตั้งไว้ เลือกอันที่ใหญ่สุด (ปุ่มใหญ่ ไม่ใช่แท็บด้านบน)
-  const q = letters(buttonText);
-  const labels = deepest(all.filter((el) => letters(el.innerText) === q && vis(el)));
+  const qs = [].concat(buttonText).map(letters);
+  const labels = deepest(all.filter((el) => qs.includes(letters(el.innerText)) && vis(el)));
   let best = null;
   for (const l of labels) {
     const btn = clickable(l);
@@ -137,7 +140,7 @@ function readRefinePanel(buttonText, scroll) {
 // index = null -> คืนรายการช่อง / index = n -> เลื่อนไปช่อง n แล้วคืนตำแหน่งให้คลิก
 function bagCells(index) {
   /*HELPERS*/
-  const TAG = /^(special|normal|rare|epic|unique|legend\w*|mythic\w*|common|uncommon|ธรรมดา|พิเศษ)$/i;
+  const TAG = /^(special|normal|rare|epic|unique|legend\w*|mythic\w*|common|uncommon|ธรรมดา|ปกติ|ทั่วไป|พิเศษ|หายาก|ตำนาน|มหากาพย์|ยูนีค|เอพิค|แรร์)$/i;
   const tags = deepest(all.filter((el) => TAG.test(norm(el.innerText)) && vis(el)));
   const cells = [];
   for (const t of tags) {
@@ -163,7 +166,7 @@ function bagCells(index) {
 // ปุ่มปิดหน้าต่างผลลัพธ์ที่อาจเด้งขึ้นหลังตีบวก (เลือกเฉพาะปุ่มที่อยู่บนสุด)
 function findResultButton() {
   /*HELPERS*/
-  const OK = /^(ok|okay|confirm|close|continue|ตกลง|ยืนยัน|ปิด|ต่อไป|รับทราบ)$/i;
+  const OK = /^(ok|okay|confirm|close|continue|got it|ตกลง|ยืนยัน|ปิด|ต่อไป|ถัดไป|รับทราบ)$/i;
   const hits = deepest(all.filter((el) => OK.test(letters(el.innerText)) && vis(el)));
   for (const el of hits.reverse()) {
     const p = pointOf(clickable(el));
@@ -176,12 +179,13 @@ function findResultButton() {
 // คืนตำแหน่งปุ่มยืนยัน ปุ่มยกเลิก และระดับ +a → +b ที่เขียนในหน้าต่าง
 function findRiskConfirm(mainText) {
   /*HELPERS*/
-  const main = letters(mainText);
-  const OK = /^(refine .+|confirm.*|yes.*|proceed.*|continue.*|ยืนยัน.*|ตีบวกต่อ.*|ตีต่อ.*)$/;
-  const CANCEL = /^(cancel|no|back|ยกเลิก|ไม่)$/;
+  const mains = [].concat(mainText).map(letters);
+  // อังกฤษ: "Refine with level-drop risk" / ไทย: "ตีบวก (เสี่ยงลดระดับ)", "ยืนยันการตีบวก" ...
+  const OK = /^(refine .+|confirm.*|yes.*|proceed.*|continue.*|accept.*|ยืนยัน.*|ตกลง.*|ยอมรับ.*|ตีบวก.+|ตีต่อ.*|เสริม.+|อัปเกรด.+|อัพเกรด.+)$/;
+  const CANCEL = /^(cancel|no|back|ยกเลิก|ไม่|ไม่ใช่|ไม่ตี|ย้อนกลับ)$/;
   const oks = deepest(all.filter((el) => {
     const t = letters(el.innerText);
-    return t !== main && OK.test(t) && vis(el) && !el.closest('[role="tab"],[role="tablist"]');
+    return !mains.includes(t) && OK.test(t) && vis(el) && !el.closest('[role="tab"],[role="tablist"]');
   }));
   for (const el of oks.reverse()) {
     const btn = clickable(el);
@@ -189,7 +193,7 @@ function findRiskConfirm(mainText) {
     if (p.covered || !p.inView) continue;
     // กล่องของหน้าต่างนี้ = ตัวแม่ที่มีทั้งปุ่มยกเลิก และระดับ +a → +b
     // ต้องเห็นระดับในหน้าต่าง ถึงจะถือว่าเป็นหน้าต่างยืนยันตีบวกจริง (กันกดแท็บ "Refine G")
-    const LVL = /\+(\d+)\s*(?:to|→|->|>|›|➜|ไป)\s*\+(\d+)/i;
+    const LVL = /\+(\d+)\s*(?:to|→|->|>|›|»|➜|⇒|ไป|เป็น|สู่|ขึ้น|ขึ้นเป็น)?\s*\+(\d+)/i;
     let box = btn.parentElement;
     let cancel = null;
     let m = null;
@@ -222,9 +226,9 @@ async function evaluate(tabId, expression) {
 }
 
 const read = (tabId, cfg, scroll = false) =>
-  evaluate(tabId, `(${pageFn(readRefinePanel)})(${JSON.stringify(cfg.buttonText)}, ${scroll})`);
+  evaluate(tabId, `(${pageFn(readRefinePanel)})(${JSON.stringify(cfg.buttonTexts)}, ${scroll})`);
 const resultButton = (tabId) => evaluate(tabId, `(${pageFn(findResultButton)})()`);
-const riskConfirm = (tabId, cfg) => evaluate(tabId, `(${pageFn(findRiskConfirm)})(${JSON.stringify(cfg.buttonText)})`);
+const riskConfirm = (tabId, cfg) => evaluate(tabId, `(${pageFn(findRiskConfirm)})(${JSON.stringify(cfg.buttonTexts)})`);
 const listCells = (tabId) => evaluate(tabId, `(${pageFn(bagCells)})(null)`);
 const cellPoint = (tabId, i) => evaluate(tabId, `(${pageFn(bagCells)})(${i})`);
 
@@ -256,19 +260,28 @@ async function attach(tabId) {
 function riskyFail(tag) {
   if (!tag) return false;
   const t = tag.toLowerCase();
-  if (/kept|not lost|ไม่หาย|คงเดิม|ไม่พัง/.test(t)) return false;
-  return /destroy|lost|break|broken|vanish|disappear|พัง|หาย|แตก|สลาย/.test(t);
+  if (/kept|keep|not lost|safe|remain|ไม่หาย|ไม่สูญหาย|คงเดิม|คงอยู่|ไม่พัง|ไม่แตก|ไม่ถูกทำลาย|ปลอดภัย/.test(t)) return false;
+  return /destroy|lost|break|broken|vanish|disappear|พัง|หาย|แตก|สลาย|ทำลาย/.test(t);
+}
+
+// ป้ายของในกระเป๋า ไทย/อังกฤษ ให้เป็นค่าเดียวกัน
+function kindKey(k) {
+  const t = String(k || '').trim().toLowerCase();
+  if (/^(special|พิเศษ)$/.test(t)) return 'special';
+  if (/^(normal|common|ธรรมดา|ปกติ|ทั่วไป)$/.test(t)) return 'normal';
+  return t;
 }
 
 // เลือกของชิ้นถัดไปที่ยังไม่ถึงเป้า คืน true ถ้าเลือกได้
 async function pickNext(tabId, job, cfg, why) {
   const cells = (await listCells(tabId)) || [];
-  const cands = cells.filter((c) => c.level < cfg.target && !job.skip.has(c.i) && (!cfg.kind || c.kind.toLowerCase() === cfg.kind));
+  const kindOk = (c) => !cfg.kind || kindKey(c.kind) === kindKey(cfg.kind);
+  const cands = cells.filter((c) => c.level < cfg.target && !job.skip.has(c.i) && kindOk(c));
   if (!cands.length) {
-    const left = cells.filter((c) => c.level < cfg.target && (!cfg.kind || c.kind.toLowerCase() === cfg.kind)).length;
+    const left = cells.filter((c) => c.level < cfg.target && kindOk(c)).length;
     finish(tabId, job, cells.length
       ? `เสร็จหมดแล้ว! ตีถึง +${cfg.target} ไป ${job.items} ชิ้น` + (left ? ` (ข้าม ${left} ชิ้น)` : '')
-      : 'หาช่องของในกระเป๋าไม่เจอ (ป้าย Special / Normal)', cells.length > 0);
+      : 'หาช่องของในกระเป๋าไม่เจอ (ป้าย Special / Normal หรือ พิเศษ / ธรรมดา)', cells.length > 0);
     return false;
   }
   const c = cands[0];

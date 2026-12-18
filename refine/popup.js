@@ -1,4 +1,4 @@
-const DEFAULTS = { target: 7, buttonText: 'Refine', delaySecs: 1.5, stopIfRisk: true, autoNext: true, kind: '' };
+const DEFAULTS = { target: 7, buttonText: 'Refine, ตีบวก', delaySecs: 1.5, stopIfRisk: true, autoNext: true, kind: '' };
 const $ = (id) => document.getElementById(id);
 let tabId = null;
 let saveTimer = null;

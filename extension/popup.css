@@ -53,7 +53,7 @@ header {
 
 .tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 4px;
   padding: 3px;
   margin-bottom: 12px;
@@ -78,14 +78,15 @@ header {
   color: var(--fg);
   box-shadow: 0 1px 2px rgb(0 0 0 / .12);
 }
-.tabs .dot {
+.tabs .dot, .more .dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: transparent;
 }
 .tabs .dot.pause.on { background: #9ca3af; animation: none; }
-.tabs .dot.on { background: var(--on); animation: pulse 1s ease-in-out infinite; }
+.more .dot { display: inline-block; vertical-align: middle; margin-left: 4px; }
+.tabs .dot.on, .more .dot.on { background: var(--on); animation: pulse 1s ease-in-out infinite; }
 
 @keyframes pulse { 50% { opacity: .35; } }
 
@@ -315,7 +316,12 @@ footer kbd {
   cursor: pointer;
 }
 .check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
-#restFields.off { opacity: .45; }
+#restFields.off, #clickBossFields.off { opacity: .45; }
+.boss-click { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.boss-click .hint.sub { margin: 4px 0 0; }
+.more { margin-top: 12px; }
+.more summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.more[open] summary { margin-bottom: 10px; }
 
 .fields label.inline {
   flex-direction: row;

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Auto Key Presser",
-  "version": "1.7.0",
-  "description": "กดปุ่มคีย์บอร์ดอัตโนมัติ และหาข้อความบนหน้าเว็บแล้วคลิกให้ตามเวลาที่ตั้ง",
+  "name": "SealClick",
+  "version": "1.8.0",
+  "description": "กดปุ่มอัตโนมัติ พักให้บอท ล่าบอสย้ายชาแนล และคลิกบอสให้เดินไปตี",
   "permissions": [
     "debugger",
     "storage",
@@ -12,7 +12,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Auto Key Presser",
+    "default_title": "SealClick",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon16.png",

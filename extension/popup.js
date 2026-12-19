@@ -18,6 +18,8 @@ const DEFAULTS = {
   hopGoneSecs: 5,
   hopLoadSecs: 10,
   hopSearchSecs: 10,
+  hopClickBoss: true,
+  hopClickSecs: 3,
   pauseTexts: '',
   resumeDelay: 3,
 };
@@ -42,7 +44,6 @@ const els = {
   clickCounter: $('clickCounter'),
   clickLast: $('clickLast'),
   tipKey: $('tipKey'),
-  tipClick: $('tipClick'),
   tipPause: $('tipPause'),
   dotPause: $('dotPause'),
   rules: $('rules'),
@@ -54,6 +55,10 @@ const els = {
   hopGoneSecs: $('hopGoneSecs'),
   hopLoadSecs: $('hopLoadSecs'),
   hopSearchSecs: $('hopSearchSecs'),
+  hopClickBoss: $('hopClickBoss'),
+  hopClickSecs: $('hopClickSecs'),
+  clickBossFields: $('clickBossFields'),
+  clickBox: $('clickBox'),
   testHopBtn: $('testHopBtn'),
   hopResult: $('hopResult'),
   toggleHopBtn: $('toggleHopBtn'),
@@ -101,6 +106,11 @@ async function init() {
   els.hopGoneSecs.value = settings.hopGoneSecs;
   els.hopLoadSecs.value = settings.hopLoadSecs;
   els.hopSearchSecs.value = settings.hopSearchSecs;
+  els.hopClickBoss.checked = settings.hopClickBoss;
+  els.hopClickSecs.value = settings.hopClickSecs;
+  renderClickBossFields();
+  // แท็บคลิกเดิมย้ายมาอยู่ในแท็บล่าบอส: ถ้าตั้งข้อความไว้แล้ว เปิดส่วนนี้ไว้ให้เห็น
+  els.clickBox.open = !!settings.clickText;
   els.restEnabled.checked = settings.restEnabled;
   els.workSecs.value = settings.workSecs;
   els.restSecs.value = settings.restSecs;
@@ -129,7 +139,7 @@ async function init() {
   [
     els.interval, els.hold, els.clickText, els.clickInterval,
     els.workSecs, els.restSecs,
-    els.bossName, els.hopChannels, els.hopGoneSecs, els.hopLoadSecs, els.hopSearchSecs,
+    els.bossName, els.hopChannels, els.hopGoneSecs, els.hopLoadSecs, els.hopSearchSecs, els.hopClickSecs,
   ].forEach((input) => input.addEventListener('input', onFieldInput));
   els.restEnabled.addEventListener('change', () => {
     renderRestFields();
@@ -137,6 +147,10 @@ async function init() {
   });
   els.testPauseBtn.addEventListener('click', onTestPause);
   els.hopSkipPK.addEventListener('change', () => flushFields());
+  els.hopClickBoss.addEventListener('change', () => {
+    renderClickBossFields();
+    flushFields();
+  });
   els.toggleHopBtn.addEventListener('click', () => run(els.toggleHopBtn, 'toggleHop'));
   els.testHopBtn.addEventListener('click', onTestHop);
   els.addRuleBtn.addEventListener('click', () => {
@@ -152,14 +166,14 @@ async function init() {
 }
 
 function showTab(name) {
-  if (!['key', 'click', 'pause', 'hop'].includes(name)) name = 'key';
+  if (name === 'click') name = 'hop'; // แท็บคลิกเดิมอยู่ในแท็บล่าบอสแล้ว
+  if (!['key', 'pause', 'hop'].includes(name)) name = 'key';
   els.tabs.forEach((t) => {
     const on = t.id === `tab-${name}`;
     t.setAttribute('aria-selected', String(on));
     $(t.getAttribute('aria-controls')).hidden = !on;
   });
   els.tipKey.hidden = name !== 'key';
-  els.tipClick.hidden = name !== 'click';
   els.tipPause.hidden = name !== 'pause';
   els.tipHop.hidden = name !== 'hop';
   hideError();
@@ -213,7 +227,8 @@ function renderState(state) {
   els.toggleHopBtn.textContent = hop.running ? 'หยุด' : 'เริ่มล่าบอส';
   els.toggleHopBtn.classList.toggle('running', !!hop.running);
   els.hopCounter.textContent = hop.running
-    ? `ชาแนลตอนนี้ ${hop.channel ?? '?'} · บอสตาย ${fmt(hop.kills)} ตัว · ย้ายไป ${fmt(hop.hops)} ครั้ง`
+    ? `ชาแนลตอนนี้ ${hop.channel ?? '?'} · บอสตาย ${fmt(hop.kills)} ตัว · ย้ายไป ${fmt(hop.hops)} ครั้ง` +
+      (hop.bossClicks ? ` · คลิกบอส ${fmt(hop.bossClicks)} ครั้ง` : '')
     : '\u00a0';
   els.hopStatus.hidden = !(hop.running && hop.status);
   if (hop.running && hop.status) els.hopStatus.textContent = hop.status;
@@ -237,6 +252,10 @@ function renderState(state) {
   } else {
     els.pauseNow.hidden = true;
   }
+}
+
+function renderClickBossFields() {
+  els.clickBossFields.classList.toggle('off', !els.hopClickBoss.checked);
 }
 
 function renderRestFields() {
@@ -421,6 +440,8 @@ function readFields() {
     hopGoneSecs: Math.max(1, Math.round(numOr(els.hopGoneSecs.value, DEFAULTS.hopGoneSecs))),
     hopLoadSecs: Math.max(1, Math.round(numOr(els.hopLoadSecs.value, DEFAULTS.hopLoadSecs))),
     hopSearchSecs: Math.max(1, Math.round(numOr(els.hopSearchSecs.value, DEFAULTS.hopSearchSecs))),
+    hopClickBoss: els.hopClickBoss.checked,
+    hopClickSecs: Math.max(1, Math.round(numOr(els.hopClickSecs.value, DEFAULTS.hopClickSecs))),
     restEnabled: els.restEnabled.checked,
     workSecs: Math.max(1, Math.round(Number(els.workSecs.value) || DEFAULTS.workSecs)),
     restSecs: Math.max(1, Math.round(Number(els.restSecs.value) || DEFAULTS.restSecs)),

@@ -1,4 +1,4 @@
-// Auto Key Presser — background service worker
+// SealClick — background service worker
 //
 // ทั้งการกดปุ่มและการคลิกส่งผ่าน chrome.debugger (Input.dispatch*Event)
 // เบราว์เซอร์จึงถือว่าเป็นการกด/คลิกจริง (isTrusted = true)
@@ -34,6 +34,8 @@ const DEFAULTS = {
   hopGoneSecs: 5,       // ชื่อบอสหายไปนานเท่านี้ ถือว่าบอสตาย
   hopLoadSecs: 10,      // หลังกดย้าย รอโหลดชาแนลใหม่
   hopSearchSecs: 10,    // ถ้าไม่เจอบอสภายในเวลานี้ ย้ายต่อ
+  hopClickBoss: true,   // เจอบอสแล้วคลิกที่ชื่อ ให้ตัวละครเดินไปตี
+  hopClickSecs: 3,      // ยังเห็นบอสอยู่ คลิกซ้ำทุกกี่วิ
   resumeDelay: 3,
 };
 
@@ -68,6 +70,8 @@ async function loadCfg() {
   s.hopGoneSecs = clamp(num(s.hopGoneSecs, DEFAULTS.hopGoneSecs), 1, 3_600);
   s.hopLoadSecs = clamp(num(s.hopLoadSecs, DEFAULTS.hopLoadSecs), 1, 600);
   s.hopSearchSecs = clamp(num(s.hopSearchSecs, DEFAULTS.hopSearchSecs), 1, 3_600);
+  s.hopClickBoss = !!s.hopClickBoss;
+  s.hopClickSecs = clamp(num(s.hopClickSecs, DEFAULTS.hopClickSecs), 1, 600);
   cfg = s;
   return s;
 }
@@ -717,6 +721,7 @@ async function hopTick(tabId, job) {
         job.lastSeen = now;
         job.wantHop = null;
         job.status = `เจอบอส ${total} ตัว ที่ชาแนล ${job.channel ?? '?'}: ${describeBosses(byName)}`;
+        if (cfg.hopClickBoss) await clickBoss(tabId, sess, job, byName);
       } else if (job.phase === 'present') {
         const gone = (now - job.lastSeen) / 1000;
         if (gone >= cfg.hopGoneSecs) {
@@ -743,6 +748,7 @@ async function hopTick(tabId, job) {
           }
           const n = await hopNext(tabId, job);
           setPhase(job, 'arriving', `${why} ย้ายไปชาแนล ${n}`);
+          job.lastBossClick = 0;
           job.errors = 0;
         }
       }
@@ -758,6 +764,30 @@ async function hopTick(tabId, job) {
   job.timer = setTimeout(() => hopTick(tabId, job), delay);
 }
 
+// คลิกที่ชื่อบอส ให้ตัวละครเดินไปตี (เลือกตามลำดับชื่อที่ใส่ไว้)
+// ระหว่างบอทกำลังขายของ (กฎพักบอท) จะไม่คลิก
+async function clickBoss(tabId, sess, job, byName) {
+  if (Date.now() - job.lastBossClick < cfg.hopClickSecs * 1000) return;
+  const busy = rulePause(sess);
+  if (busy) {
+    job.status += ` · รอคลิกบอส (${busy.msg})`;
+    return;
+  }
+  for (const b of byName) {
+    if (!b.n) continue;
+    for (const alias of b.name.split('/').map((a) => a.trim()).filter(Boolean)) {
+      const hit = await evaluate(tabId, `(${findTextInPage})(${JSON.stringify(alias)}, false)`).catch(() => null);
+      if (!hit?.found) continue;
+      await clickAt(tabId, hit.x, hit.y);
+      job.lastBossClick = Date.now();
+      job.bossClicks++;
+      job.status += ` · คลิก ${alias} แล้ว`;
+      return;
+    }
+  }
+  job.lastBossClick = Date.now();
+}
+
 async function startHop(tabId) {
   await cfgReady;
   await loadCfg();
@@ -767,7 +797,8 @@ async function startHop(tabId) {
   if (sess.hop) return;
   const ch = await evaluate(tabId, `(${findChannelButton})()`).catch(() => null);
   const job = { phase: 'searching', phaseStart: Date.now(), lastSeen: 0, channel: ch?.n ?? null,
-    kills: 0, hops: 0, errors: 0, status: 'กำลังหาบอส', wantHop: null, timer: null, seenMax: new Map() };
+    kills: 0, hops: 0, errors: 0, status: 'กำลังหาบอส', wantHop: null, timer: null, seenMax: new Map(),
+    lastBossClick: 0, bossClicks: 0 };
   sess.hop = job;
   startGuard(tabId);
   await updateBadge(tabId);
@@ -861,6 +892,7 @@ function stateOf(tabId) {
       channel: h?.channel ?? null,
       kills: h?.kills ?? 0,
       hops: h?.hops ?? 0,
+      bossClicks: h?.bossClicks ?? 0,
       status: h?.status ?? null,
     },
     version: { running: RUNNING_VERSION, pending: pendingVersion },

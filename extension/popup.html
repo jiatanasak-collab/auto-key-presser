@@ -2,14 +2,14 @@
 <html lang="th">
 <head>
   <meta charset="utf-8">
-  <title>Auto Key Presser</title>
+  <title>SealClick</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
   <header>
     <div class="brand">
       <img src="icons/icon32.png" alt="" width="20" height="20">
-      <span>Auto Key Presser</span>
+      <span>SealClick</span>
     </div>
     <span id="version" class="version"></span>
   </header>
@@ -19,9 +19,6 @@
   <nav class="tabs" role="tablist">
     <button role="tab" id="tab-key" aria-controls="panel-key" aria-selected="true">
       กดปุ่ม <span class="dot" id="dotKey"></span>
-    </button>
-    <button role="tab" id="tab-click" aria-controls="panel-click" aria-selected="false">
-      คลิก <span class="dot" id="dotClick"></span>
     </button>
     <button role="tab" id="tab-pause" aria-controls="panel-pause" aria-selected="false">
       พักบอท <span class="dot pause" id="dotPause"></span>
@@ -61,29 +58,6 @@
 
     <button id="toggleKeyBtn" class="primary">เริ่มกด</button>
     <p id="keyCounter" class="counter">&nbsp;</p>
-  </section>
-
-  <!-- ===== คลิกข้อความ ===== -->
-  <section id="panel-click" role="tabpanel" aria-labelledby="tab-click" hidden>
-    <div class="fields single">
-      <label>
-        <span>ข้อความบนหน้าเว็บที่จะคลิก</span>
-        <span class="input"><input id="clickText" type="text" placeholder="เช่น รับรางวัล" autocomplete="off"></span>
-      </label>
-      <label>
-        <span>คลิกทุก ๆ</span>
-        <span class="input"><input id="clickInterval" type="number" min="1" step="1" inputmode="numeric"><em>วินาที</em></span>
-      </label>
-    </div>
-
-    <div class="row">
-      <button id="testFindBtn" class="ghost">ทดสอบหา</button>
-      <span id="findResult" class="hint"></span>
-    </div>
-
-    <button id="toggleClickBtn" class="primary">เริ่มคลิก</button>
-    <p id="clickCounter" class="counter">&nbsp;</p>
-    <p id="clickLast" class="last" hidden></p>
   </section>
 
   <!-- ===== พักให้บอท ===== -->
@@ -134,6 +108,20 @@
         <span class="input"><input id="hopChannels" type="text" placeholder="เช่น 1-10 หรือ 1,3,4,6" autocomplete="off"></span>
       </label>
     </div>
+    <div class="block boss-click">
+      <label class="check">
+        <input id="hopClickBoss" type="checkbox">
+        <span class="block-title">คลิกบอสให้เดินไปตี</span>
+      </label>
+      <p class="hint sub">เจอชื่อบอสบนจอ จะคลิกที่ชื่อให้ตัวละครเดินไปตีเอง ถ้ามีหลายตัว คลิกตามลำดับชื่อที่ใส่ไว้</p>
+      <div class="fields single compact" id="clickBossFields">
+        <label class="inline">
+          <span>ยังเห็นบอสอยู่ คลิกซ้ำทุก</span>
+          <span class="input small"><input id="hopClickSecs" type="number" min="1" step="1" inputmode="numeric"><em>วิ</em></span>
+        </label>
+      </div>
+    </div>
+
     <label class="check pk">
       <input id="hopSkipPK" type="checkbox">
       <span>ข้ามชาแนล PK (กันโดนผู้เล่นอื่นฆ่า)</span>
@@ -161,6 +149,29 @@
     <button id="toggleHopBtn" class="primary">เริ่มล่าบอส</button>
     <p id="hopCounter" class="counter">&nbsp;</p>
     <p id="hopStatus" class="last wait" hidden></p>
+
+    <details class="block more" id="clickBox">
+      <summary>คลิกข้อความอื่นทุก ๆ … <span class="dot" id="dotClick"></span></summary>
+      <div class="fields single">
+        <label>
+          <span>ข้อความบนหน้าเว็บที่จะคลิก</span>
+          <span class="input"><input id="clickText" type="text" placeholder="เช่น รับรางวัล" autocomplete="off"></span>
+        </label>
+        <label>
+          <span>คลิกทุก ๆ</span>
+          <span class="input"><input id="clickInterval" type="number" min="1" step="1" inputmode="numeric"><em>วินาที</em></span>
+        </label>
+      </div>
+
+      <div class="row">
+        <button id="testFindBtn" class="ghost">ทดสอบหา</button>
+        <span id="findResult" class="hint"></span>
+      </div>
+
+      <button id="toggleClickBtn" class="primary">เริ่มคลิก</button>
+      <p id="clickCounter" class="counter">&nbsp;</p>
+      <p id="clickLast" class="last" hidden></p>
+    </details>
   </section>
 
   <p id="error" class="error" hidden></p>
@@ -168,8 +179,7 @@
   <footer>
     <p id="tipKey">คลิกที่หน้าเกม 1 ครั้งก่อนเริ่ม ให้เกมรับปุ่มได้ · ปุ่มลัด <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>4</kbd></p>
     <p id="tipPause" hidden><b>หยุดจนหาย</b> เหมาะกับหน้าร้านค้า หรือข้อความกระเป๋าเต็ม · <b>เจอแล้วหยุด</b> เหมาะกับชื่อบอส ถ้าชื่อยังอยู่ จะไม่หยุดซ้ำจนกว่าชื่อจะหายไปแล้วโผล่ใหม่ · ใช้ข้อ 1 กับ 2 พร้อมกันได้ · มีผลทันที</p>
-    <p id="tipHop" hidden>ใช้คู่กับแท็บกดปุ่มได้ ระหว่างกำลังย้ายชาแนล จะหยุดกดปุ่มชั่วคราว · ถ้ากำลังขายของอยู่ (ตามแท็บพักบอท) จะรอขายเสร็จก่อนค่อยย้าย</p>
-    <p id="tipClick" hidden>คลิกครั้งแรกทันทีที่กดเริ่ม · ใช้ได้กับข้อความที่เป็นตัวหนังสือบนหน้าเว็บ ข้อความที่วาดอยู่ในภาพเกม (canvas) หาไม่เจอ</p>
+    <p id="tipHop" hidden>ใช้คู่กับแท็บกดปุ่มได้ ระหว่างกำลังย้ายชาแนล จะหยุดกดปุ่มชั่วคราว · ถ้ากำลังขายของอยู่ (ตามแท็บพักบอท) จะรอขายเสร็จก่อนค่อยย้าย · คลิกได้เฉพาะชื่อที่เป็นตัวหนังสือบนหน้าเว็บ ถ้าชื่อวาดอยู่ในภาพเกม (canvas) จะหาไม่เจอ</p>
     <p>ระหว่างทำงาน Edge จะขึ้นแถบว่ากำลังดีบัก เป็นเรื่องปกติ ถ้ากด <b>ยกเลิก</b> ที่แถบนั้น ทุกอย่างจะหยุด</p>
   </footer>
 

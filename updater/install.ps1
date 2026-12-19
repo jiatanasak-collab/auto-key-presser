@@ -1,4 +1,4 @@
-# Auto Key Presser - one-time installer
+# SealClick - one-time installer
 #  1. downloads the extensions to %LOCALAPPDATA%\AutoKeyPresser\extension and \refine
 #  2. creates a scheduled task that checks GitHub for updates every hour
 #  3. opens Edge's extensions page so you can "Load unpacked" that folder once
@@ -15,7 +15,7 @@ $Base   = "https://raw.githubusercontent.com/$Repo/$Branch/updater"
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 Write-Host ''
-Write-Host '=== Auto Key Presser installer ===' -ForegroundColor Cyan
+Write-Host '=== SealClick + Auto Refine installer ===' -ForegroundColor Cyan
 
 New-Item -ItemType Directory -Force -Path $Root | Out-Null
 foreach ($f in 'update.ps1', 'run-hidden.vbs') {
@@ -44,7 +44,7 @@ $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatt
             -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -MultipleInstances IgnoreNew
 try {
   Register-ScheduledTask -TaskName $Task -Action $action -Trigger $trigger -Settings $settings `
-    -Description 'Checks GitHub every hour for a new version of the Auto Key Presser Edge extension.' -Force | Out-Null
+    -Description 'Checks GitHub every hour for a new version of the SealClick and Auto Refine Edge extensions.' -Force | Out-Null
   Write-Host '      OK  (checks every hour, also after the PC wakes up)' -ForegroundColor Green
 } catch {
   Write-Host "      Could not create the task: $($_.Exception.Message)" -ForegroundColor Yellow
@@ -56,7 +56,7 @@ Set-Clipboard -Value $Refine
 Write-Host '      In Edge (edge://extensions):' -ForegroundColor Cyan
 Write-Host '        - Turn on "Developer mode"'
 Write-Host '        - Click "Load unpacked" and pick each folder that is not loaded yet:'
-Write-Host "          Auto Key Presser : $Dest" -ForegroundColor White
+Write-Host "          SealClick        : $Dest" -ForegroundColor White
 Write-Host "          Auto Refine      : $Refine   (path already copied, paste with Ctrl+V)" -ForegroundColor White
 Write-Host '        - Skip a folder if that extension already shows "Loaded from" this path'
 Start-Process explorer.exe $Root

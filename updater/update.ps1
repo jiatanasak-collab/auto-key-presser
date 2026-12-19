@@ -1,7 +1,7 @@
 # Auto Key Presser - updater
 # Keeps every extension folder in this repo up to date on this computer:
 #   repo folder  -> %LOCALAPPDATA%\AutoKeyPresser\<folder>
-#   extension    -> Auto Key Presser
+#   extension    -> SealClick (formerly Auto Key Presser)
 #   refine       -> Auto Refine
 # A folder is downloaded when its manifest version on GitHub differs from the local one.
 # Each extension notices its new files and reloads itself.

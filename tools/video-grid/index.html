@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ตัดคลิปเป็นภาพตาราง</title>
-<meta name="claude:search" content="เครื่องมือในเบราว์เซอร์ที่ลากไฟล์วิดีโอมาวาง แล้วตัดช็อตจากคลิปออกมาเรียงเป็นภาพตาราง 9, 16 หรือ 24 ช่อง คล้ายภาพรวมช็อต contact sheet หรือ storyboard. เลือกแบบกระจายเท่ากันหรือจับการเปลี่ยนฉาก ปรับเวลาแต่ละช่องได้ แล้วบันทึกเป็นไฟล์ JPG. หน้าตาขาวสะอาด ปุ่มสีเขียวมรกตและชมพูอ่อน.">
+<meta name="claude:search" content="เครื่องมือในเบราว์เซอร์ที่ลากไฟล์วิดีโอมาวาง แล้วตัดช็อตจากคลิปออกมาเรียงเป็นภาพตาราง 9, 16 หรือ 24 ช่อง คล้ายภาพรวมช็อต contact sheet หรือ storyboard. เลือกแบบกระจายเท่ากันหรือจับการเปลี่ยนฉาก ปรับเวลาแต่ละช่องได้ แล้วบันทึกเป็นไฟล์ JPG. วางทั้งโฟลเดอร์เพื่อทำทุกคลิปพร้อมกันแล้วบันทึกเป็น ZIP. หน้าตาขาวสะอาด ปุ่มสีเขียวมรกตและชมพูอ่อน.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&family=Noto+Sans+Thai:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -53,6 +53,16 @@ section{display:grid;gap:12px}
 #out p{margin:4px 0 8px;font-size:14px;opacity:.8}
 .acts{display:flex;flex-wrap:wrap;gap:8px}
 video{display:none}
+#batch{display:none;border:2px solid var(--em);border-radius:6px;padding:12px}
+#batch.on{display:block}
+.bh{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+#blist{margin:10px 0 0;padding-inline-start:1.6em;max-height:240px;overflow:auto;font-size:15px}
+#blist li{display:flex;gap:10px;justify-content:space-between;padding:2px 0}
+#blist span{overflow-wrap:anywhere}
+#blist em{font-style:normal;flex:none;opacity:.7}
+#blist .ok em{color:var(--emd);opacity:1;font-weight:600}
+#blist .bad em{color:#d1345b;opacity:1;font-weight:600}
+#blist .work em{font-weight:600;opacity:1}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style>
 </head>
@@ -65,9 +75,11 @@ video{display:none}
 <aside>
 <div id="drop" tabindex="0" role="button" aria-label="เลือกไฟล์วิดีโอ">
 <strong>ลากไฟล์วิดีโอมาวางที่นี่</strong>
-<small id="fname">หรือแตะเพื่อเลือกไฟล์ (MP4, MOV, WebM)</small>
-<input type="file" id="file" accept="video/*" hidden>
+<small id="fname">หรือแตะเพื่อเลือกไฟล์ (MP4, MOV, WebM) · วางหลายไฟล์หรือทั้งโฟลเดอร์ได้</small>
+<input type="file" id="file" accept="video/*" multiple hidden>
 </div>
+<button id="pickDir">เลือกทั้งโฟลเดอร์</button>
+<input type="file" id="dir" webkitdirectory multiple hidden>
 
 <fieldset>
 <legend>จำนวนภาพ</legend>
@@ -112,6 +124,10 @@ video{display:none}
 </aside>
 
 <section>
+<div id="batch">
+<div class="bh"><b id="bstat">ทำทีละหลายไฟล์</b><button class="go" id="zip" disabled>บันทึกทั้งหมดเป็น ZIP</button></div>
+<ol id="blist"></ol>
+</div>
 <div id="edit">
 <b id="editLbl">ช่องที่ 1</b>
 <button id="back2" title="ถอยหลัง 1 วินาที">−1 วิ</button>
@@ -131,6 +147,7 @@ video{display:none}
 <div id="out"></div>
 </section>
 </main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <video id="vid" muted playsinline preload="auto"></video>
 
 <script>
@@ -153,29 +170,106 @@ function fillCols(){
 }
 fillCols();
 
-function load(f){
-  if(!f||!/^video\//.test(f.type)&&!/\.(mp4|mov|webm|mkv|m4v|avi)$/i.test(f.name)){status('ไฟล์นี้ไม่ใช่วิดีโอ');return}
-  if(url)URL.revokeObjectURL(url);
-  url=URL.createObjectURL(f);name=f.name.replace(/\.[^.]+$/,'')||'video';
-  $('fname').textContent=f.name;
-  times=[];frames=[];
-  vid.src=url;
+const isVid=f=>f&&(/^video\//.test(f.type)||/\.(mp4|mov|webm|mkv|m4v|avi)$/i.test(f.name));
+function open(f){
+  return new Promise(res=>{
+    if(url)URL.revokeObjectURL(url);
+    url=URL.createObjectURL(f);name=f.name.replace(/\.[^.]+$/,'')||'video';
+    $('fname').textContent=f.name;
+    times=[];frames=[];
+    vid.onloadedmetadata=()=>{
+      if(!isFinite(vid.duration)||!vid.videoWidth){res(false);return}
+      res(true);
+    };
+    vid.onerror=()=>res(false);
+    vid.src=url;
+  });
+}
+async function load(f){
+  if(busy)return;
+  if(!isVid(f)){status('ไฟล์นี้ไม่ใช่วิดีโอ');return}
   status('กำลังเปิดไฟล์…');
-  vid.onloadedmetadata=()=>{
-    if(!isFinite(vid.duration)||!vid.videoWidth){status('เปิดวิดีโอนี้ไม่ได้ ลองแปลงเป็น MP4 (H.264)');return}
-    status(`ความยาว ${fmt(vid.duration)} · ${vid.videoWidth}×${vid.videoHeight}`);
-    $('run').disabled=false;
-    run();
-  };
-  vid.onerror=()=>status('เบราว์เซอร์เปิดวิดีโอนี้ไม่ได้ ลองแปลงเป็น MP4 (H.264)');
+  if(!await open(f)){status('เบราว์เซอร์เปิดวิดีโอนี้ไม่ได้ ลองแปลงเป็น MP4 (H.264)');return}
+  status(`ความยาว ${fmt(vid.duration)} · ${vid.videoWidth}×${vid.videoHeight}`);
+  $('run').disabled=false;
+  run();
+}
+function take(list){
+  const vids=[...list].filter(isVid).sort((a,b)=>(a.webkitRelativePath||a.name).localeCompare(b.webkitRelativePath||b.name,'th',{numeric:true}));
+  if(!vids.length){status('ไม่พบไฟล์วิดีโอ');return}
+  if(vids.length===1)load(vids[0]);else batch(vids);
+}
+
+// read a dropped folder (Chrome/Edge/Safari)
+function readEntry(en){
+  return new Promise(res=>{
+    if(en.isFile)en.file(f=>res([f]),()=>res([]));
+    else if(en.isDirectory){
+      const r=en.createReader(),all=[];
+      const next=()=>r.readEntries(async es=>{
+        if(!es.length){const sub=await Promise.all(all.map(readEntry));res(sub.flat());return}
+        all.push(...es);next();
+      },()=>res([]));
+      next();
+    }else res([]);
+  });
 }
 
 drop.onclick=()=>file.click();
 drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();file.click()}};
-file.onchange=()=>load(file.files[0]);
+file.onchange=()=>{take(file.files);file.value=''};
+$('pickDir').onclick=()=>$('dir').click();
+$('dir').onchange=()=>{take($('dir').files);$('dir').value=''};
 for(const t of['dragenter','dragover'])addEventListener(t,e=>{e.preventDefault();drop.classList.add('over')});
 addEventListener('dragleave',e=>{if(!e.relatedTarget)drop.classList.remove('over')});
-addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');load(e.dataTransfer.files[0])});
+addEventListener('drop',async e=>{
+  e.preventDefault();drop.classList.remove('over');
+  const ents=[...e.dataTransfer.items||[]].map(i=>i.webkitGetAsEntry?.()).filter(Boolean);
+  if(ents.length)take((await Promise.all(ents.map(readEntry))).flat());
+  else take(e.dataTransfer.files);
+});
+
+// batch mode: every clip -> one JPG, collected into a ZIP
+let done=[];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+function drawList(items){
+  $('batch').classList.add('on');
+  $('blist').innerHTML=items.map((it,i)=>`<li class="${it.st}"><span>${esc(it.f.webkitRelativePath||it.f.name)}</span><em>${{wait:'รอคิว',work:'กำลังทำ…',ok:'เสร็จ',bad:'เปิดไม่ได้'}[it.st]}</em></li>`).join('');
+}
+async function batch(files){
+  if(busy)return;
+  const items=files.map(f=>({f,st:'wait'}));done=[];
+  $('zip').disabled=true;$('out').innerHTML='';
+  drawList(items);
+  const used=new Set();
+  for(let i=0;i<items.length;i++){
+    items[i].st='work';drawList(items);
+    $('bstat').textContent=`ไฟล์ที่ ${i+1} จาก ${items.length}`;
+    let ok=await open(items[i].f);
+    if(ok)ok=await run();
+    if(ok){
+      const b=await finalBlob('image/jpeg');
+      let fn=`${name}-${N()}ภาพ.jpg`,k=2;
+      while(used.has(fn))fn=`${name}-${N()}ภาพ-${k++}.jpg`;
+      used.add(fn);done.push({fn,b});
+    }
+    items[i].st=ok?'ok':'bad';drawList(items);
+  }
+  const bad=items.filter(x=>x.st==='bad').length;
+  $('bstat').textContent=`เสร็จ ${done.length} ไฟล์`+(bad?` · เปิดไม่ได้ ${bad} ไฟล์ (ลองแปลงเป็น MP4)`:'');
+  status('ทำครบทุกไฟล์แล้ว · กดบันทึกเป็น ZIP');
+  $('zip').disabled=!done.length;
+}
+$('zip').onclick=async()=>{
+  if(!done.length)return;
+  if(!window.JSZip){status('โหลดตัวทำ ZIP ไม่ได้ · จะบันทึกทีละไฟล์แทน');for(const d of done){if(dl)try{await dl.save({filename:d.fn,data:d.b})}catch(e){break}}return}
+  status('กำลังรวมไฟล์เป็น ZIP…');
+  const z=new JSZip();done.forEach(d=>z.file(d.fn,d.b));
+  const b=await z.generateAsync({type:'blob'},m=>prog(m.percent/100));
+  const fn=`ภาพตาราง-${done.length}คลิป.zip`;
+  if(dl){try{await dl.save({filename:fn,data:b});status('บันทึกแล้ว: '+fn)}catch(e){status('ไม่ได้บันทึก ('+(e.message||'ยกเลิก')+')')}}
+  else{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=fn;a.click();status('ดาวน์โหลด '+fn)}
+};
 
 function seek(t){
   return new Promise(res=>{
@@ -265,8 +359,8 @@ function compose(){
 }
 
 async function run(){
-  if(busy||!vid.duration)return;
-  busy=true;$('run').disabled=true;sel=-1;$('edit').classList.remove('on');$('out').innerHTML='';
+  if(busy||!vid.duration)return false;
+  let ok=false;busy=true;$('run').disabled=true;sel=-1;$('edit').classList.remove('on');$('out').innerHTML='';
   try{
     const n=N(),d=vid.duration;
     times=MODE()==='scene'?await sceneTimes(n,d):evenTimes(n,d);
@@ -277,9 +371,9 @@ async function run(){
       status(`กำลังดึงภาพ ${i+1}/${n}`);
     }
     compose();
-    status(`เสร็จแล้ว ${n} ภาพ · แตะที่ช่องเพื่อเลื่อนเวลา`);
+    status(`เสร็จแล้ว ${n} ภาพ · แตะที่ช่องเพื่อเลื่อนเวลา`);ok=true;
   }catch(e){status('เกิดข้อผิดพลาด: '+e.message)}
-  busy=false;$('run').disabled=false;
+  busy=false;$('run').disabled=false;return ok;
 }
 
 async function regrabAll(){

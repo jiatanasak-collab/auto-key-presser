@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SealClick",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "กดปุ่มอัตโนมัติ พักให้บอท ล่าบอสย้ายชาแนล และคลิกบอสให้เดินไปตี",
   "permissions": [
     "debugger",

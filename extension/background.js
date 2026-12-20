@@ -607,6 +607,78 @@ function findConfirmButton() {
   return null;
 }
 
+// รันในหน้าเว็บ: หน้าต่าง "ย้ายชาแนล" เปิดอยู่ไหม และปุ่มปิด (✕) อยู่ตรงไหน
+function findPanelClose() {
+  const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const vis = (el) => {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    const cs = getComputedStyle(el);
+    return cs.visibility !== 'hidden' && cs.display !== 'none';
+  };
+  const LABEL = /^(ชาแนล|แชนแนล|แชแนล|ช่อง|channel|ch)\s*\.?\s*:?\s*\d+$/i;
+  const all = [...document.body.querySelectorAll('*')];
+  const labels = all.filter((el) => LABEL.test(norm(el.innerText)) && vis(el));
+  const deep = labels.filter((l) => !labels.some((o) => o !== l && l.contains(o)));
+  if (deep.length < 2) return { open: false };
+  // กล่องที่ครอบการ์ดทั้งหมด แล้วขยับขึ้นไปอีกนิดเพื่อหาหัวหน้าต่าง
+  let box = deep[0];
+  while (box && !deep.every((l) => box.contains(l))) box = box.parentElement;
+  const CLOSE = /^(✕|✖|×|x|close|ปิด)$/i;
+  for (let up = 0; box && up < 4; up++, box = box.parentElement) {
+    const hits = [...box.querySelectorAll('*')].filter((el) => vis(el) &&
+      (CLOSE.test(norm(el.innerText)) || CLOSE.test(norm(el.getAttribute('aria-label'))) || CLOSE.test(norm(el.getAttribute('title')))));
+    const d = hits.filter((h) => !hits.some((o) => o !== h && h.contains(o)));
+    if (!d.length) continue;
+    const at = (el) => { const r = el.getBoundingClientRect(); return r.right - r.top * 2; };
+    const el = d.sort((a, b) => at(b) - at(a))[0];
+    const btn = el.closest('button,[role="button"],a,[onclick]') || el;
+    const r = btn.getBoundingClientRect();
+    return { open: true, close: { x: r.left + r.width / 2, y: r.top + r.height / 2 } };
+  }
+  return { open: true, close: null };
+}
+
+// รันในหน้าเว็บ: ถ้าเมนูระบบของเกม (System Menu) เปิดอยู่ คืนตำแหน่งปุ่ม "Back to Game"
+function findSystemMenuBack() {
+  const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const vis = (el) => {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    const cs = getComputedStyle(el);
+    return cs.visibility !== 'hidden' && cs.display !== 'none';
+  };
+  const page = norm(document.body.innerText);
+  if (!/system menu|เมนูระบบ|เมนูหลัก/.test(page)) return null;
+  const BACK = /^(back to game|return to game|resume|กลับเข้าเกม|กลับสู่เกม|กลับไปเล่น.*|กลับเกม|เล่นต่อ)$/;
+  const hits = [...document.body.querySelectorAll('*')].filter((el) => BACK.test(norm(el.innerText)) && vis(el));
+  const d = hits.filter((h) => !hits.some((o) => o !== h && h.contains(o)));
+  if (!d.length) return null;
+  const btn = d[0].closest('button,[role="button"],a,[onclick],li') || d[0];
+  const r = btn.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+// ปิดเมนูระบบของเกม ถ้าเปิดอยู่ (กด Esc ตอนไม่มีหน้าต่างอะไรเปิด เกมจะเปิดเมนูนี้)
+async function dismissSystemMenu(tabId) {
+  const back = await evaluate(tabId, `(${findSystemMenuBack})()`).catch(() => null);
+  if (!back) return false;
+  await clickAt(tabId, back.x, back.y);
+  await sleep(300);
+  return true;
+}
+
+// ปิดหน้าต่างย้ายชาแนล เฉพาะตอนที่เปิดอยู่จริง (ไม่กด Esc มั่ว ๆ เพราะเกมจะเปิดเมนูระบบ)
+async function closeChannelPanel(tabId) {
+  const p = await evaluate(tabId, `(${findPanelClose})()`).catch(() => null);
+  if (p?.open) {
+    if (p.close) await clickAt(tabId, p.close.x, p.close.y);
+    else await pressEscape(tabId);
+    await sleep(300);
+  }
+  await dismissSystemMenu(tabId);
+}
+
 async function pressEscape(tabId) {
   const p = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 };
   await chrome.debugger.sendCommand({ tabId }, 'Input.dispatchKeyEvent', { ...p, type: 'rawKeyDown' }).catch(() => {});
@@ -661,10 +733,11 @@ async function hopNext(tabId, job) {
   job.status = 'กำลังย้ายชาแนล';
   updateBadge(tabId);
   let panel;
+  await dismissSystemMenu(tabId);
   try {
     panel = await openChannelPanel(tabId);
   } catch (err) {
-    await pressEscape(tabId);
+    await closeChannelPanel(tabId);
     throw err;
   }
   const current = panel.cards.find((c) => c.isCurrent)?.n ?? panel.current ?? job.channel;
@@ -689,7 +762,7 @@ async function hopNext(tabId, job) {
     job.hops++;
     return n;
   }
-  await pressEscape(tabId);
+  await closeChannelPanel(tabId);
   throw new Error('ไม่มีชาแนลในรายการที่ย้ายไปได้' + (cfg.hopSkipPK ? ' (ข้าม PK อยู่)' : ''));
 }
 
@@ -826,7 +899,7 @@ async function testHop(tabId) {
     } catch (err) {
       out.error = String(err?.message || err);
     }
-    await pressEscape(tabId);
+    await closeChannelPanel(tabId);
     return out;
   });
 }

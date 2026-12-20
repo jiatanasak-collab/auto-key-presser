@@ -55,6 +55,7 @@ section{display:grid;gap:12px}
 video{display:none}
 #batch{display:none;border:2px solid var(--em);border-radius:6px;padding:12px}
 #batch.on{display:block}
+.tip{margin:8px 0 0;font-size:14px;opacity:.8}
 .bh{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
 #blist{margin:10px 0 0;padding-inline-start:1.6em;max-height:240px;overflow:auto;font-size:15px}
 #blist li{display:flex;gap:10px;justify-content:space-between;padding:2px 0}
@@ -125,7 +126,8 @@ video{display:none}
 
 <section>
 <div id="batch">
-<div class="bh"><b id="bstat">ทำทีละหลายไฟล์</b><button class="go" id="zip" disabled>บันทึกทั้งหมดเป็น ZIP</button></div>
+<div class="bh"><b id="bstat">ทำทีละหลายไฟล์</b><span class="acts"><button id="skip" hidden>ข้ามไฟล์นี้</button><button class="go" id="zip" disabled>บันทึกทั้งหมดเป็น ZIP</button></span></div>
+<p class="tip">เปิดแท็บนี้ค้างไว้ระหว่างทำ ถ้าสลับไปแท็บอื่น Chrome จะทำช้าลงมาก</p>
 <ol id="blist"></ol>
 </div>
 <div id="edit">
@@ -182,6 +184,7 @@ function open(f){
       res(true);
     };
     vid.onerror=()=>res(false);
+    setTimeout(()=>res(false),15000);
     vid.src=url;
   });
 }
@@ -230,11 +233,12 @@ addEventListener('drop',async e=>{
 });
 
 // batch mode: every clip -> one JPG, collected into a ZIP
-let done=[];
+let done=[],cur=null,curItems=null,lastDraw=0;
+const pct=v=>{if(!cur)return;cur.p=Math.round(v);const t=Date.now();if(t-lastDraw>250){lastDraw=t;drawList(curItems)}};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 function drawList(items){
   $('batch').classList.add('on');
-  $('blist').innerHTML=items.map((it,i)=>`<li class="${it.st}"><span>${esc(it.f.webkitRelativePath||it.f.name)}</span><em>${{wait:'รอคิว',work:'กำลังทำ…',ok:'เสร็จ',bad:'เปิดไม่ได้'}[it.st]}</em></li>`).join('');
+  $('blist').innerHTML=items.map((it,i)=>`<li class="${it.st}"><span>${esc(it.f.webkitRelativePath||it.f.name)}</span><em>${it.st==='work'?`กำลังทำ… ${it.p||0}%`:it.st==='bad'?esc(it.why||'เปิดไม่ได้'):{wait:'รอคิว',ok:'เสร็จ'}[it.st]}</em></li>`).join('');
 }
 async function batch(files){
   if(busy)return;
@@ -243,10 +247,12 @@ async function batch(files){
   drawList(items);
   const used=new Set();
   for(let i=0;i<items.length;i++){
+    cur=items[i];curItems=items;skip=false;$('skip').hidden=false;
     items[i].st='work';drawList(items);
     $('bstat').textContent=`ไฟล์ที่ ${i+1} จาก ${items.length}`;
     let ok=await open(items[i].f);
-    if(ok)ok=await run();
+    if(!ok)items[i].why='เปิดไม่ได้ (ลองแปลงเป็น MP4)';
+    else{ok=await run();if(!ok)items[i].why=$('status').textContent.replace('เกิดข้อผิดพลาด: ','')}
     if(ok){
       const b=await finalBlob('image/jpeg');
       let fn=`${name}-${N()}ภาพ.jpg`,k=2;
@@ -255,11 +261,14 @@ async function batch(files){
     }
     items[i].st=ok?'ok':'bad';drawList(items);
   }
+  cur=null;$('skip').hidden=true;
   const bad=items.filter(x=>x.st==='bad').length;
-  $('bstat').textContent=`เสร็จ ${done.length} ไฟล์`+(bad?` · เปิดไม่ได้ ${bad} ไฟล์ (ลองแปลงเป็น MP4)`:'');
+  $('bstat').textContent=`เสร็จ ${done.length} ไฟล์`+(bad?` · ไม่สำเร็จ ${bad} ไฟล์ (ดูเหตุผลในรายการ) `:'');
   status('ทำครบทุกไฟล์แล้ว · กดบันทึกเป็น ZIP');
   $('zip').disabled=!done.length;
 }
+$('skip').onclick=()=>{skip=true;$('skip').hidden=true};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&cur)document.title='(กำลังทำ) กลับมาที่แท็บนี้';else document.title='ตัดคลิปเป็นภาพตาราง'});
 $('zip').onclick=async()=>{
   if(!done.length)return;
   if(!window.JSZip){status('โหลดตัวทำ ZIP ไม่ได้ · จะบันทึกทีละไฟล์แทน');for(const d of done){if(dl)try{await dl.save({filename:d.fn,data:d.b})}catch(e){break}}return}
@@ -271,11 +280,18 @@ $('zip').onclick=async()=>{
   else{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=fn;a.click();status('ดาวน์โหลด '+fn)}
 };
 
+let stalls=0,skip=false;
 function seek(t){
-  return new Promise(res=>{
-    const done=()=>{vid.removeEventListener('seeked',done);clearTimeout(to);res()};
-    const to=setTimeout(done,4000);
-    vid.addEventListener('seeked',done);
+  if(skip)return Promise.reject(new Error('ข้ามไฟล์นี้'));
+  return new Promise((res,rej)=>{
+    let to;
+    const done=ok=>{vid.removeEventListener('seeked',hit);clearTimeout(to);
+      if(skip)return rej(new Error('ข้ามไฟล์นี้'));
+      if(ok)stalls=0;else if(++stalls>=3)return rej(new Error('วิดีโอค้าง ข้ามเฟรมไม่ได้'));
+      res(ok)};
+    const hit=()=>done(true);
+    to=setTimeout(()=>done(false),2000);
+    vid.addEventListener('seeked',hit);
     vid.currentTime=Math.min(Math.max(0,t),Math.max(0,vid.duration-0.05));
   });
 }
@@ -296,7 +312,7 @@ function evenTimes(n,d){
 }
 
 async function sceneTimes(n,d){
-  const K=Math.min(400,Math.max(n*6,Math.round(d*3)));
+  const K=Math.min(240,Math.max(n*6,Math.round(d*2)));
   const step=d/K,pts=[];
   let prev=null;
   for(let i=0;i<K;i++){
@@ -305,7 +321,7 @@ async function sceneTimes(n,d){
     const s=sig();
     pts.push({t,s,c:prev?diff(prev,s):0});
     prev=s;
-    prog(0.8*(i+1)/K);status(`กำลังวิเคราะห์ช็อต ${Math.round(100*(i+1)/K)}%`);
+    prog(0.8*(i+1)/K);pct(80*(i+1)/K);status(`กำลังวิเคราะห์ช็อต ${Math.round(100*(i+1)/K)}%`);
   }
   // cuts = peaks above threshold
   const cs=pts.map(p=>p.c).sort((a,b)=>a-b),med=cs[Math.floor(cs.length/2)]||0;
@@ -360,7 +376,7 @@ function compose(){
 
 async function run(){
   if(busy||!vid.duration)return false;
-  let ok=false;busy=true;$('run').disabled=true;sel=-1;$('edit').classList.remove('on');$('out').innerHTML='';
+  let ok=false;busy=true;stalls=0;$('run').disabled=true;sel=-1;$('edit').classList.remove('on');$('out').innerHTML='';
   try{
     const n=N(),d=vid.duration;
     times=MODE()==='scene'?await sceneTimes(n,d):evenTimes(n,d);
@@ -368,7 +384,7 @@ async function run(){
     for(let i=0;i<n;i++){
       frames.push(await grab(times[i],L.cw,L.ch));
       prog((MODE()==='scene'?0.8:0)+(MODE()==='scene'?0.2:1)*(i+1)/n);
-      status(`กำลังดึงภาพ ${i+1}/${n}`);
+      pct((MODE()==='scene'?80:0)+(MODE()==='scene'?20:100)*(i+1)/n);status(`กำลังดึงภาพ ${i+1}/${n}`);
     }
     compose();
     status(`เสร็จแล้ว ${n} ภาพ · แตะที่ช่องเพื่อเลื่อนเวลา`);ok=true;
